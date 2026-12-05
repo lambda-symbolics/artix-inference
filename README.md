@@ -9,4 +9,5 @@ Use `artix/qwen4-35b-a3b` in Autolith. `artix/inkling-2-mini` is the alternate. 
 * [Machine specifications](HARDWARE.md): CPU, GPU, RAM, motherboard, PCIe link and model storage.
 * [Setup and rollback](SETUP.md): engine revision, model sources, s6 definitions, client settings and health checks.
 * [Measurements](MEASUREMENTS.md): cold prefill, alternating chats, tool use, backend comparisons and the limits of the tests.
+* [Live service and tuning trials](TUNING.md): deployed router timings, memory use and follow-up experiments.
 * [Active model preset](configs/models-cached-176128.ini) and [previous preset](configs/models-176128.ini).
