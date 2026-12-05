@@ -1,0 +1,2 @@
+# Keep the headless inference GPU from evicting its VRAM to host RAM at idle.
+ACTION=="add|bind", SUBSYSTEM=="pci", ATTR{vendor}=="0x1002", ATTR{device}=="0x747e", TEST=="power/control", ATTR{power/control}="on"
