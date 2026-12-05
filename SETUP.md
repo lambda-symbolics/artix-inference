@@ -1,6 +1,6 @@
 # Set up the inference host
 
-The tested host has an RX 7800 XT (gfx1101, 16 GiB VRAM), a Ryzen 5 5500GT, 16 GiB system RAM and a local SSD. The server and router are [llama.cpp at 1579b02](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The deployed Vulkan library is from [the sparse fork at 670550e](https://github.com/lambda-symbolics/llama.cpp/tree/670550e67bb82ce444e2e461f027c6f77d848e1c).
+The tested host has an RX 7800 XT (gfx1101, 16 GiB VRAM), a Ryzen 5 5500GT, 16 GiB system RAM and a local SSD. The server and router are [llama.cpp at 1579b02](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The deployed Vulkan library is from [the prefill fork at d4e7672](https://github.com/lambda-symbolics/llama.cpp/tree/d4e76724588f2e44329349a08e474b9ada1af46b).
 
 The tested package versions are in [artix-packages.txt](configs/artix-packages.txt). This guide starts from Artix with s6 installed. Install `wireguard-tools` and `wireguard-s6`. Provision your tunnel with your own keys and peers. The packaged `wireguard` service reads `WG_INTERFACE` from `/etc/s6/config/wireguard.conf` and defaults to `wg0`. Its `wg-quick` configuration belongs in `/etc/wireguard/` on the host.
 
@@ -53,7 +53,7 @@ s6-rc-db contents default | grep llama
 
 The router preloads Qwen and allows one loaded model. The worker listens on an ephemeral loopback port. Use `ss -lntp` to verify that the router's only external listener is the WireGuard address on port 8080.
 
-To enable the deployed sparse backend, [build the pinned fork and run its CPU-reference checks](SPARSE-PREFILL.md) with the card reserved. Restore the stock router before the switch. On the host, as root, run `LLAMA_URL=http://192.0.2.1:8080 sh deploy-sparse.sh /absolute/path/to/llama-sparse/build/bin/libggml-vulkan.so.1` using your own WireGuard address. The script keeps the existing stock library and activates a versioned copy via the s6 environment. It checks Qwen, switches to Inkling, switches back, and checks Qwen's loaded library and window. The resulting active file is shown in `configs/llama.conf`.
+Install the [first sparse build](SPARSE-PREFILL.md) from the stock cached router, then the [faster prefill build](PREFILL-KERNELS.md) from the sparse router. For each, set `LLAMA_URL` to your WireGuard origin and run `sh deploy-sparse.sh /absolute/path/to/that/build/bin/libggml-vulkan.so.1` with the GPU reserved. For the second switch also export `PREFILL_BUILD=d4e7672`. Keep the stock library in place. Each switch activates a versioned copy via the s6 environment and checks both aliases, their windows, and the active library on return to Qwen. The resulting active file is shown in `configs/llama.conf`. To undo just the second switch, use `router-sparse-176128.conf` with the rollback steps below.
 
 ## Connect from Autolith
 

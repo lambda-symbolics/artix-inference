@@ -1,0 +1,18 @@
+{
+  "vulkan_commit": "d4e76724588f2e44329349a08e474b9ada1af46b",
+  "vulkan_library_sha256": "24180b027246e304263d197c0f7b9877dc241668178798be7f6d704c2fdd352d",
+  "batch_ubatch": [512, 512], "threads": 6, "context": 176128, "kv": "q8_0/q8_0",
+  "scope": "Same full-BAR RX 7800 XT, iGPU desktop, default auto power policy; page cache not dropped. Direct Q8 trial disabled in combined configuration.",
+  "attention_78189_cold_ms": {"previous": 53670.896, "early": 49437.610, "direct": 53664.620},
+  "indexer_kernel_abba": {"keys":32768,"queries":512,"heads":4,"head_size":128,"type_k":"f32","tiles":[8,32,32,8],"us_per_run":[8061.69,3234.96,3175.63,8278.56]},
+  "cpu_reference_passes": {"q8_attention_each_arm":2,"indexer_each_tile":9},
+  "isolated_sequence": [
+    {"id":"A1","correct":true,"cached":0,"new":172016,"prefill_ms":115196.304,"wall_s":115.566835},
+    {"id":"B1","correct":true,"cached":13,"new":78176,"prefill_ms":47152.942,"wall_s":48.142855},
+    {"id":"A2","correct":true,"cached":172037,"new":23,"prefill_ms":236.067,"wall_s":1.332017},
+    {"id":"B2","correct":true,"cached":78200,"new":23,"prefill_ms":209.211,"wall_s":1.089833},
+    {"id":"A-count","correct":true,"cached":172078,"new":34,"prefill_ms":246.503,"generated":340,"decode_ms":4772.867,"wall_s":5.616786}
+  ],
+  "isolated_peak_board_bytes":15756988416,"isolated_min_mem_available_kib":8424480,
+  "live": {"origin":"WireGuard from host","fresh_worker":true,"correct":true,"cached":0,"new":172016,"prefill_ms":115481.033,"generated":22,"decode_ms":357.716,"wall_s":115.878563,"previous_cold_prefill_ms":130487.329,"both_model_windows_verified":true,"ticket_roundtrip_correct":true}
+}

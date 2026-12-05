@@ -1,0 +1,31 @@
+# Faster sparse prefill on Navi 32
+
+At 78,189 uncached tokens the earlier sparse-attention dispatch reduced Qwen's prefill from 53.67s to 49.44s. On a separate model-free test of Qwen's pooled indexer at 128k depth, the wider token tile reduced execution time from 8.06–8.28 ms to 3.18–3.23 ms per call. The second comparison measures one kernel, not a whole prompt.
+
+The combined changes reduced the 172,016-token cold prefill from 130.49s to **115.48s** on the supervised router, a reduction of 11.5% (1,318 to 1,490 tokens/s). Both runs started with zero cached tokens on the full-BAR machine. An isolated run of the same candidate took 115.20s. In that run the 172k and 78k follow-ups each required 23 new tokens and took 1.33s and 1.09s including generation. All four approval-word answers, the counting follow-up and a tool continuation were correct. See [measurements](results/prefill-kernels.json).
+## What changed
+
+Qwen4-35B-A3B selects up to 512 four-token pools plus a partial tail per query. With Q8 KV and a large microbatch, the Vulkan backend can unpack the contiguous history into a shared FP16 scratch buffer before attention. On this path the old RDNA3 dispatch still waited until history length was 16 times the bound on selected positions before using grouped sparse attention. For this model we tried the gather at four times the bound, around 8.2k tokens. With the existing kernel we also tried reading Q8 directly at depth instead of unpacking the full history first. That second trial took 53.66s on the same ledger, effectively the control time. Direct Q8 is off in the faster configuration.
+
+For the indexer, the original 256-thread workgroup staged 64 pooled keys and scored eight query tokens. The new variant scores 32 tokens before discarding those keys. That reduces the number of workgroups and redundant key loads by four for this shape. It doesn't remove any keys, change the indexer's selection budget, or reduce the KV precision. We used the F32 pooled-key shape, 32,768 keys, four heads of dimension 128 and 512 queries, and ran the two tiles in order 8, 32, 32, 8. Each tile passed nine numerical comparisons with CPU, including partial tiles and two-stream masks. The two Q8 attention cases compare 64 distinct queries against CPU at KV depths of 8,704 and 33,280.
+
+[AMD's Qwen4 article](https://www.amd.com/en/developer/resources/technical-articles/2026/day-0-support-for-qwen-4-0-on-amd-instinct-gpus.html) distinguishes the MI350X decode/verify monokernel (up to 16 rows) from the MI355X prefill work on sparse attention, the pooled indexer and chunked recurrent layers. The 12-launch result is not a prefill measurement. Our 128k Vulkan trace contains about 1,561 timed **operation groups** per 512-token chunk. A group can include multiple operations or internal dispatches. It is not a count of kernel launches or CPU submissions. See the [time breakdown](TUNING.md#gpu-profile-at-depth).
+
+## Reproduce the checks
+
+Use [the Vulkan build recipe](SPARSE-PREFILL.md) with the [fork at d4e7672](https://github.com/lambda-symbolics/llama.cpp/tree/d4e76724588f2e44329349a08e474b9ada1af46b). Set `MESA_VK_DEVICE_SELECT='1002:747e!'` and check `llama-cli --list-devices` before reserving the GPU. Use a fresh, isolated worker for each prompt comparison. Example numerical and kernel checks from the engine checkout with `LD_LIBRARY_PATH=$PWD/build/bin`:
+
+```sh
+export GGML_VK_TRY_SPARSE_PREFILL=1
+for flag in GGML_VK_TRY_EARLY_QSA GGML_VK_TRY_DIRECT_QSA; do
+    env "$flag=1" build/bin/test-backend-ops test -b Vulkan0 -o FLASH_ATTN_EXT -p 'nb=64,.*n_kv_max=2051'
+done
+for tile in 0 1; do
+    GGML_VK_TRY_INDEXER_BT32=$tile build/bin/test-backend-ops test -b Vulkan0 -o LIGHTNING_INDEXER -p 'nh=4,kv=(1091|32769),.*type_K=f32'
+done
+for tile in 0 1 1 0; do
+    GGML_VK_TRY_INDEXER_BT32=$tile build/bin/test-backend-ops perf -b Vulkan0 -o LIGHTNING_INDEXER -p 'nh=4,kv=32768,nb=512,ns=1,nm=1,type_K=f32'
+done
+```
+
+Require 2/2 attention and 9/9 indexer comparisons per arm and a nonempty timing for the intended shape. In the setup repository generate A and B with `sh bench/long-chats.sh --prepare`. For a full-window run export their absolute paths as `A` and `B`, `CLIENT=$PWD/bench/full-window.pl`, `LLAMA_URL` set to the reserved WireGuard router origin, and `VULKAN_LIB` set to the candidate library directory. With the measured allowance on this board, run `MODE=full EXTRA_MIB=767 QSA_MODE=early INDEXER_BT32=1 sh bench/tune-sparse.sh`. Set `TOOL_CLIENT` and `TOOL_FIXTURE` as in [SPECULATION.md](SPECULATION.md) to check a tool continuation.
