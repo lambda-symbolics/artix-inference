@@ -10,16 +10,18 @@ model=${MODEL:-/var/lib/llama/models/Qwen4-35B-A3B-AD-IQ2_XS/Qwen4-35B-A3B-AD-IQ
 port=18741; ep=http://127.0.0.1:$port; mode=${MODE:?}; ub=${UB:-512}; batch=${BATCH:-512}; tb=${TB:-6}
 d=$(mktemp -d "$b/tune-sparse-XXXXXXXX"); cd "$d"; echo "$d ($mode, batch=$batch/$ub, threads-batch=$tb)"
 exec 9>"$b/gpu.lock"; flock -n 9
-test -r "$lib/libggml-vulkan.so.1"; cmp /etc/s6/config/llama.conf /etc/s6/config/llama-profiles/router-sparse-176128.conf
+test -r "$lib/libggml-vulkan.so.1"
+p=/etc/s6/config/llama-profiles
+cmp -s /etc/s6/config/llama.conf "$p/router-sparse-176128.conf" || cmp /etc/s6/config/llama.conf "$p/router-prefill-176128.conf"
 export MESA_VK_DEVICE_SELECT='1002:747e!'
 s6-setuidgid llama-svc env LD_LIBRARY_PATH="$lib" llama-cli --list-devices > devices 2>&1
 awk '/^  Vulkan[0-9]+:/{n++; if ($0 !~ /RX 7800 XT/) exit 1} END{if (n != 1) exit 1}' devices
 card=; for pci in /sys/bus/pci/devices/*; do if test "$(cat "$pci/vendor")/$(cat "$pci/device")" = '0x1002/0x747e'; then test -z "$card"; card=$pci; fi; done; test -n "$card"
 profile=${POWER_PROFILE:-default}; restore_power=; case $profile in default) :;; compute) test "$(cat "$card/power_dpm_force_performance_level")" = auto; grep -Eq '^ *0 +BOOTUP_DEFAULT\*:' "$card/pp_power_profile_mode"; grep -Eq '^ *5 +COMPUTE +:' "$card/pp_power_profile_mode";; *) exit 2;; esac
 idle(){ curl --noproxy '*' -fsS --max-time 10 "$u/metrics?model=$m&autoload=false" > metrics && awk '$1=="llamacpp:requests_processing"||$1=="llamacpp:requests_deferred"{if($2!=0)exit 1;n++}END{if(n!=2)exit 1}' metrics; }; idle
-case $mode in plan) :;; prefill) : "${REQUEST:?give an absolute path to the benchmark JSON}"; test -r "$REQUEST";; cache|decode) test -r "${CLIENT:?path to the benchmark client}";; profile) test -r "${PROFILE:?path to profile-vulkan-prefill.sh}";; *) exit 2;; esac
+case $mode in plan) :;; prefill) : "${REQUEST:?give an absolute path to the benchmark JSON}"; test -r "$REQUEST";; full) for f in "${CLIENT:?full-window.pl}" "${A:?A.json}" "${B:?B.json}"; do test -r "$f"; done;; cache|decode) test -r "${CLIENT:?path to the benchmark client}";; profile) test -r "${PROFILE:?path to profile-vulkan-prefill.sh}";; *) exit 2;; esac
 set -- --device Vulkan0 -m "$model" -c 176128 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -ot per_layer_token_embd=CPU -t 6 -tb "$tb" -b "$batch" -ub "$ub"
-if test "$mode" = plan || test "$mode" = prefill; then
+if test "$mode" = plan || test "$mode" = prefill || test "$mode" = full; then
     env LD_LIBRARY_PATH="$lib" GGML_VK_TRY_SPARSE_PREFILL=1 llama-fit-params -fitp on "$@" > fit.log 2>&1
     cat fit.log
     # Include observed non-planner use on top of the estimate. Enforce a 512 MiB reserve.
@@ -44,12 +46,14 @@ if test "$mode" = decode && test -n "${GRAPH_LIB:-}"; then
     test -r "$GRAPH_LIB/libllama.so.1"; worker_lib=$GRAPH_LIB:$lib
 fi
 case ${QSA_MODE:-base} in base) extra=;; early) extra=GGML_VK_TRY_EARLY_QSA=1;; direct) extra=GGML_VK_TRY_DIRECT_QSA=1;; *) exit 2;; esac
+case ${INDEXER_BT32:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_INDEXER_BT32=1";; *) exit 2;; esac
 cd /; s6-setuidgid llama-svc env -i MESA_VK_DEVICE_SELECT="$MESA_VK_DEVICE_SELECT" HOME=/var/lib/llama/home XDG_CACHE_HOME=/var/cache/llama PATH=/usr/local/bin:/usr/bin LD_LIBRARY_PATH="$worker_lib" GGML_VK_TRY_SPARSE_PREFILL=1 $extra /usr/local/bin/llama-server "$@" --alias "$m" --host 127.0.0.1 --port "$port" --no-webui --metrics -np 1 --fit off --load-mode mmap --lazy-mode on --cache-ram "${CACHE_MIB:-5120}" --slot-prompt-similarity "${SIM:-0.90}" --ctx-checkpoints "${CHECKPOINTS:-32}" --checkpoint-min-step "${SPACING:-8192}" >"$d/server.log" 2>&1 9>&- & srv=$!; cd "$d"
 i=0; until curl -fs --max-time 2 "$ep/health" >/dev/null; do i=$((i+1)); kill -0 "$srv" && test "$i" -le 90 || { tail -12 server.log; exit 1; }; sleep 1; done; grep -Fq "$lib/libggml-vulkan.so.1" /proc/$srv/maps
 if test "$mode" = decode && test -n "${GRAPH_LIB:-}"; then grep -Fq "$GRAPH_LIB/libllama.so.1" /proc/$srv/maps; fi
 (while kill -0 "$srv" 2>/dev/null; do used=$(cat "$card/mem_info_vram_used"); avail=$(awk '$1=="MemAvailable:"{print $2}' /proc/meminfo); printf '%s %s %s %s\n' "$used" "$avail" "$(cat "$hw/power1_average" 2>/dev/null || echo NA)" "$(cat "$hw/temp1_input")"; if test "$avail" -lt 3145728 || test $(( $(cat "$card/mem_info_vram_total")-used )) -lt 536870912; then echo 'Resource guard' >abort; kill -TERM "$srv"; break; fi; sleep .25; done) >resources 9>&- & sampler=$!
 if test "$mode" = cache; then LLAMA_URL="$ep" timeout -k 5 240 perl "$CLIENT" >cache.jsonl; tail -3 cache.jsonl
 elif test "$mode" = decode; then LLAMA_URL="$ep" timeout -k 5 90 perl "$CLIENT" >decode.jsonl; cat decode.jsonl
+elif test "$mode" = full; then LLAMA_URL="$ep" timeout -k 5 650 perl "$CLIENT" "$A" "$B" >results.jsonl; cat results.jsonl; if test -n "${TOOL_CLIENT:-}"; then LLAMA_URL="$ep" timeout -k 5 60 perl "$TOOL_CLIENT" "${TOOL_FIXTURE:?}" >tool.json; cat tool.json; fi
 else
     curl -fsS --noproxy '*' --max-time 250 -H 'Content-Type: application/json' --data-binary "@$REQUEST" -w '%{time_total}\n' -o response.json "$ep/v1/chat/completions" >wall
     perl -MJSON::PP -0777 -ne '$j=decode_json($_);$v=$j->{timings};$c=$j->{choices}[0];print encode_json({answer=>$c->{message}{content},timings=>$v}),"\n";die unless $v->{cache_n}==0 && $v->{prompt_n}==$ENV{TOKENS} && lc($c->{message}{content}) eq $ENV{WORD} && $c->{finish_reason} eq "stop"' response.json
