@@ -1,0 +1,7 @@
+{
+  "scope":"One fresh loopback Qwen worker per profile, 78189 uncached tokens, sparse Vulkan 670550e, full BAR, 176128 slot, Q8 KV. Default first. Power and temperature sampled at about 4 Hz for the request.",
+  "trials":[
+    {"profile":"BOOTUP_DEFAULT","dpm":"auto","cap_w":236,"answer":"bluejay","stop":"stop","cached":0,"prompt_ms":53670.896,"wall_s":53.835108,"mean_sampled_board_w":209.533,"peak_sampled_edge_c":58},
+    {"profile":"COMPUTE","dpm":"manual","cap_w":236,"answer":"bluejay","stop":"stop","cached":0,"prompt_ms":53580.760,"wall_s":53.737551,"mean_sampled_board_w":212.724,"peak_sampled_edge_c":59}
+  ]
+}
