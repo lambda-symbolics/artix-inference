@@ -1,0 +1,58 @@
+{
+  "engine_commit": "692c855ab47b1e690d7756c7d0ab4cd65dd32cc8",
+  "vulkan_commit": "d4e76724588f2e44329349a08e474b9ada1af46b",
+  "server_impl_sha256": "621f74a1018c54c5c1c7eac59e2bde7ae540641c5c2de3bc59ddc84f359515a1",
+  "live_router": {
+    "both_model_windows_verified": true,
+    "wireguard_only_external_listener": true,
+    "turns": [
+      {"id":"A1", "new":4, "cached":172012, "wall_s":0.436},
+      {"id":"B1", "new":78176, "cached":13, "wall_s":48.672},
+      {"id":"A2", "new":23, "cached":172037, "wall_s":1.555},
+      {"id":"B2", "new":23, "cached":78200, "wall_s":1.083}
+    ],
+    "exact_retrieval_passed": true,
+    "count_passed": true,
+    "count_generated_tokens": 340,
+    "count_generation_tokens_per_s": 70.59638,
+    "tool_roundtrip_passed": true
+  },
+  "gpu": "Radeon RX 7800 XT",
+  "n_ctx": 176128,
+  "batch": 512,
+  "ubatch": 512,
+  "ram_reserve_mib": 4096,
+  "cpu_component_cases_passed": 61,
+  "retain": {
+    "cache_cap_mib": 12288,
+    "idle_before_final_returns_s": 30,
+    "chats_opened": 5,
+    "a_new": 20,
+    "b_new": 20,
+    "min_mem_available_kib": 11713848
+  },
+  "evict": {
+    "cache_cap_mib": 1000,
+    "chats_opened": 5,
+    "a_new": 20,
+    "b_new": 5463,
+    "b_cached": 13,
+    "min_mem_available_kib": 12971924
+  },
+  "full_window": {
+    "cache_cap_mib": 12288,
+    "min_mem_available_kib": 5082564,
+    "max_board_vram_bytes": 15654227968,
+    "turns": [
+      {"id":"A1", "new":172016, "cached":0, "prefill_ms":115326.278, "wall_s":115.693},
+      {"id":"B1", "new":78176, "cached":13, "prefill_ms":47257.378, "wall_s":48.749},
+      {"id":"A2", "new":23, "cached":172037, "prefill_ms":265.999, "wall_s":1.457},
+      {"id":"B2", "new":23, "cached":78200, "prefill_ms":216.202, "wall_s":1.403}
+    ],
+    "exact_retrieval_passed": true,
+    "count_passed": true,
+    "count_generated_tokens": 340,
+    "count_generation_tokens_per_s": 70.87045,
+    "tool_roundtrip_passed": true
+  }
+}

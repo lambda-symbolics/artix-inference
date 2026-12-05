@@ -12,7 +12,8 @@ d=$(mktemp -d "$b/tune-sparse-XXXXXXXX"); cd "$d"; echo "$d ($mode, batch=$batch
 exec 9>"$b/gpu.lock"; flock -n 9
 test -r "$lib/libggml-vulkan.so.1"
 p=/etc/s6/config/llama-profiles
-cmp -s /etc/s6/config/llama.conf "$p/router-sparse-176128.conf" || cmp /etc/s6/config/llama.conf "$p/router-prefill-176128.conf"
+known=; for conf in router-sparse-176128 router-prefill-176128 router-lru-176128; do if cmp -s /etc/s6/config/llama.conf "$p/$conf.conf"; then known=$conf; break; fi; done
+test -n "$known" || { echo 'Unrecognized live router profile' >&2; exit 1; }
 export MESA_VK_DEVICE_SELECT='1002:747e!'
 s6-setuidgid llama-svc env LD_LIBRARY_PATH="$lib" llama-cli --list-devices > devices 2>&1
 awk '/^  Vulkan[0-9]+:/{n++; if ($0 !~ /RX 7800 XT/) exit 1} END{if (n != 1) exit 1}' devices
@@ -47,11 +48,19 @@ if test "$mode" = decode && test -n "${GRAPH_LIB:-}"; then
 fi
 case ${QSA_MODE:-base} in base) extra=;; early) extra=GGML_VK_TRY_EARLY_QSA=1;; direct) extra=GGML_VK_TRY_DIRECT_QSA=1;; *) exit 2;; esac
 case ${INDEXER_BT32:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_INDEXER_BT32=1";; *) exit 2;; esac
+case ${EXPERT_BN16:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_IQ2_MMID_BN16=1";; *) exit 2;; esac
+if test -n "${CACHE_LIB:-}"; then
+    test -r "$CACHE_LIB/libllama-server-impl.so"; worker_lib=$CACHE_LIB:$worker_lib
+    case ${RESERVE_MIB:?} in ''|*[!0-9]*) exit 2;; esac; test "$RESERVE_MIB" -gt 0
+    extra="$extra LLAMA_CACHE_RAM_RESERVE_MIB=$RESERVE_MIB"
+fi
+if test "$mode" = cache; then set -- "$@" -lv "${VERBOSITY:-3}"; fi
 cd /; s6-setuidgid llama-svc env -i MESA_VK_DEVICE_SELECT="$MESA_VK_DEVICE_SELECT" HOME=/var/lib/llama/home XDG_CACHE_HOME=/var/cache/llama PATH=/usr/local/bin:/usr/bin LD_LIBRARY_PATH="$worker_lib" GGML_VK_TRY_SPARSE_PREFILL=1 $extra /usr/local/bin/llama-server "$@" --alias "$m" --host 127.0.0.1 --port "$port" --no-webui --metrics -np 1 --fit off --load-mode mmap --lazy-mode on --cache-ram "${CACHE_MIB:-5120}" --slot-prompt-similarity "${SIM:-0.90}" --ctx-checkpoints "${CHECKPOINTS:-32}" --checkpoint-min-step "${SPACING:-8192}" >"$d/server.log" 2>&1 9>&- & srv=$!; cd "$d"
 i=0; until curl -fs --max-time 2 "$ep/health" >/dev/null; do i=$((i+1)); kill -0 "$srv" && test "$i" -le 90 || { tail -12 server.log; exit 1; }; sleep 1; done; grep -Fq "$lib/libggml-vulkan.so.1" /proc/$srv/maps
 if test "$mode" = decode && test -n "${GRAPH_LIB:-}"; then grep -Fq "$GRAPH_LIB/libllama.so.1" /proc/$srv/maps; fi
+if test -n "${CACHE_LIB:-}"; then grep -Fq "$CACHE_LIB/libllama-server-impl.so" /proc/$srv/maps; fi
 (while kill -0 "$srv" 2>/dev/null; do used=$(cat "$card/mem_info_vram_used"); avail=$(awk '$1=="MemAvailable:"{print $2}' /proc/meminfo); printf '%s %s %s %s\n' "$used" "$avail" "$(cat "$hw/power1_average" 2>/dev/null || echo NA)" "$(cat "$hw/temp1_input")"; if test "$avail" -lt 3145728 || test $(( $(cat "$card/mem_info_vram_total")-used )) -lt 536870912; then echo 'Resource guard' >abort; kill -TERM "$srv"; break; fi; sleep .25; done) >resources 9>&- & sampler=$!
-if test "$mode" = cache; then LLAMA_URL="$ep" timeout -k 5 240 perl "$CLIENT" >cache.jsonl; tail -3 cache.jsonl
+if test "$mode" = cache; then LLAMA_URL="$ep" timeout -k 5 240 perl "$CLIENT" "${CACHE_CASE:-retain}" >cache.jsonl; cat cache.jsonl
 elif test "$mode" = decode; then LLAMA_URL="$ep" timeout -k 5 90 perl "$CLIENT" >decode.jsonl; cat decode.jsonl
 elif test "$mode" = full; then LLAMA_URL="$ep" timeout -k 5 650 perl "$CLIENT" "$A" "$B" >results.jsonl; cat results.jsonl; if test -n "${TOOL_CLIENT:-}"; then LLAMA_URL="$ep" timeout -k 5 60 perl "$TOOL_CLIENT" "${TOOL_FIXTURE:?}" >tool.json; cat tool.json; fi
 else

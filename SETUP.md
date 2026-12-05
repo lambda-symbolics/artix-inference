@@ -1,6 +1,6 @@
 # Set up the inference host
 
-The tested host has an RX 7800 XT (gfx1101, 16 GiB VRAM), a Ryzen 5 5500GT, 16 GiB system RAM and a local SSD. The server and router are [llama.cpp at 1579b02](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The deployed Vulkan library is from [the prefill fork at d4e7672](https://github.com/lambda-symbolics/llama.cpp/tree/d4e76724588f2e44329349a08e474b9ada1af46b).
+The tested host has an RX 7800 XT (gfx1101, 16 GiB VRAM), a Ryzen 5 5500GT, 16 GiB system RAM and a local SSD. The server executable is from [llama.cpp at 1579b02](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The deployed Vulkan library is from [d4e7672](https://github.com/lambda-symbolics/llama.cpp/tree/d4e76724588f2e44329349a08e474b9ada1af46b), and the server implementation is from [692c855](https://github.com/lambda-symbolics/llama.cpp/tree/692c855ab47b1e690d7756c7d0ab4cd65dd32cc8).
 
 The tested package versions are in [artix-packages.txt](configs/artix-packages.txt). This guide starts from Artix with s6 installed. Install `wireguard-tools` and `wireguard-s6`. Provision your tunnel with your own keys and peers. The packaged `wireguard` service reads `WG_INTERFACE` from `/etc/s6/config/wireguard.conf` and defaults to `wg0`. Its `wg-quick` configuration belongs in `/etc/wireguard/` on the host.
 
@@ -25,7 +25,7 @@ sudo ldconfig
 
 ## Install the weights
 
-Use the filenames and parent directories in [the active preset](configs/models-cached-176128.ini). Download both Qwen files from `split-ple/AD-IQ2_XS/` in [AtomicChat/Qwen4-35B-A3B-GGUF](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-GGUF/tree/0e9b4ef1e8e09de0072a0c64200ae88d24c500cb/split-ple/AD-IQ2_XS). Keep them in the same directory and pass shard 1 to the server. The decoder runs on the GPU. The per-layer token embedding table (PLE) is memory-mapped on the host. Do not lock the entire table in RAM.
+Use the filenames and parent directories in [the active preset](configs/models-lru-176128.ini). Download both Qwen files from `split-ple/AD-IQ2_XS/` in [AtomicChat/Qwen4-35B-A3B-GGUF](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-GGUF/tree/0e9b4ef1e8e09de0072a0c64200ae88d24c500cb/split-ple/AD-IQ2_XS). Keep them in the same directory and pass shard 1 to the server. The decoder runs on the GPU. The per-layer token embedding table (PLE) is memory-mapped on the host. Do not lock the entire table in RAM.
 
 From this repository run `sh fetch-models.sh /var/lib/llama/models` with an account that can write there. Allow at least 38 GB for the two Qwen shards and the Inkling file. Compare the three files with [SHA256SUMS](SHA256SUMS). The downloader verifies these hashes before renaming a partial download. The [pinned Inkling file](https://huggingface.co/Xylolabs/Inkling-2-Mini-GGUF/tree/1af1385313b9c9abf93ad7b69a29508575122390) is 13,631,727,584 bytes.
 
@@ -37,7 +37,7 @@ With the 5500GT driving the monitor, Mesa listed the iGPU as `Vulkan0` and the R
 
 With no monitor on the RX, the kernel tried to evict the model's VRAM during `amdgpu_pmops_runtime_suspend`. System RAM ran out. Selecting just the RX did not prevent that second failure. With PCI runtime suspend disabled for the RX, Qwen answered, then held the full window through a 50-second check with at least 13.4 GiB of RAM available. On a headless RX used for resident inference, install [the PCI rule](configs/99-llama-radeon-runtime.rules) under `/etc/udev/rules.d/` and run `udevadm control --reload`. It takes effect on device add/bind; to apply immediately, write `on` to the verified RX PCI device's `power/control`. This can increase idle power use. To undo, unload the model first, remove the rule, reload udev and write `auto` to the same attribute.
 1. Create a system account `llama-svc` in the `render` and `video` groups. Give it read access to the models and ownership of `/var/lib/llama/home` and `/var/cache/llama` (mode 0750). Give the existing `s6log` account ownership of `/var/log/llama` (0750).
-2. Install both `configs/*.ini` files in `/etc/s6/config/llama-profiles/`. For initial bring-up install the address-adjusted `configs/router-stock-cached.conf` as `/etc/s6/config/llama-profiles/router-cached-176128.conf` and `/etc/s6/config/llama.conf`. Make the files root-owned and readable by the service account. Create `/var/lib/llama/benchmarks` for root-owned trial results and the GPU lock.
+2. Install `configs/models-176128.ini` and `configs/models-cached-176128.ini` in `/etc/s6/config/llama-profiles/`. For initial bring-up install the address-adjusted `configs/router-stock-cached.conf` as `/etc/s6/config/llama-profiles/router-cached-176128.conf` and `/etc/s6/config/llama.conf`. Make the files root-owned and readable by the service account. Create `/var/lib/llama/benchmarks` for root-owned trial results and the GPU lock.
 3. Copy the complete `configs/s6/llama-srv` and `configs/s6/llama-log` directories to `/etc/s6/adminsv/`. Preserve the executable modes on `run`. Check that the local dependencies are named `wireguard` and `udevadm`. Run the readiness notifier before dropping privileges. The HTTP probe and inference process run as `llama-svc`.
 4. Review any other pending s6 changes before committing the service set. On the tested Artix frontend:
 
@@ -53,7 +53,9 @@ s6-rc-db contents default | grep llama
 
 The router preloads Qwen and allows one loaded model. The worker listens on an ephemeral loopback port. Use `ss -lntp` to verify that the router's only external listener is the WireGuard address on port 8080.
 
-Install the [first sparse build](SPARSE-PREFILL.md) from the stock cached router, then the [faster prefill build](PREFILL-KERNELS.md) from the sparse router. For each, set `LLAMA_URL` to your WireGuard origin and run `sh deploy-sparse.sh /absolute/path/to/that/build/bin/libggml-vulkan.so.1` with the GPU reserved. For the second switch also export `PREFILL_BUILD=d4e7672`. Keep the stock library in place. Each switch activates a versioned copy via the s6 environment and checks both aliases, their windows, and the active library on return to Qwen. The resulting active file is shown in `configs/llama.conf`. To undo just the second switch, use `router-sparse-176128.conf` with the rollback steps below.
+Install the [first sparse build](SPARSE-PREFILL.md) from the stock cached router, then the [faster prefill build](PREFILL-KERNELS.md) from the sparse router. For each, set `LLAMA_URL` to your WireGuard origin and run `sh deploy-sparse.sh /absolute/path/to/that/build/bin/libggml-vulkan.so.1` with the GPU reserved. For the second switch also export `PREFILL_BUILD=d4e7672`. Keep the stock library in place. To undo the second switch, use `router-sparse-176128.conf` with the rollback steps below.
+
+From the faster prefill profile, install the [LRU prefix cache](PREFIX-CACHE.md). With the same tool-check files, set `CACHE_REV=692c855` and run `sh deploy-cache.sh /absolute/path/to/build/bin/libllama-server-impl.so`. The scripts check both model aliases and their windows, then reload Qwen. The active settings are in `configs/llama.conf`.
 
 ## Connect from Autolith
 
@@ -73,4 +75,4 @@ Expect one slot and a context of 176128. `autoload=false` lets you inspect a loa
 
 ## Roll back a profile change
 
-Reserve the service and check that both request counters are zero. To restore stock Vulkan with the 512-token microbatch and host prompt cache, stop `llama-srv` with `s6 live stop -t 60000 llama-srv`, copy `/etc/s6/config/llama-profiles/router-cached-176128.conf` over `/etc/s6/config/llama.conf`, and run `s6 live start -t 120000 llama-srv`. Repeat the peer checks. For the older 128-token microbatch without a host prompt cache, use the stock file with `--models-preset /etc/s6/config/llama-profiles/models-176128.ini`. Restarting clears warm conversation state.
+Reserve the service and check that both request counters are zero. Stop `llama-srv` with `s6 live stop -t 60000 llama-srv`, copy the chosen file from `/etc/s6/config/llama-profiles/` over `/etc/s6/config/llama.conf`, and run `s6 live start -t 120000 llama-srv`. Use `router-prefill-176128.conf` to undo the LRU change without changing the Vulkan kernels, or `router-cached-176128.conf` to restore stock Vulkan with the 512-token microbatch and host prompt cache. Repeat the peer checks. Restarting clears warm conversation state.
