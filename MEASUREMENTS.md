@@ -47,6 +47,9 @@ At 2,048 prompt tokens, Qwen reached 1,967 tokens/s on Vulkan and 1,869 on HIP. 
 
 The native Radiance Qwen graph at `9daa52a` did not run on gfx1101. With the combined HC write/read operation disabled, the 4k text-only graph still had 111 unresolved device operations without speculation. There is no end-to-end Radiance timing for this card. The [RX 7800 XT branch](https://github.com/lambda-symbolics/radiance/tree/rx7800xt) contains the fixture-format fix, not a complete Qwen port.
 
+## Where cold prefill slows down
+
+In the [server progress samples](results/vulkan-cold-by-depth.tsv) from the 172k Vulkan run, the first 6,157 tokens took 3.10s (1,986 tokens/s). Tokens 153,614 through 169,997 took 32.08s (511 tokens/s). The final 508-token interval took 1.05s. These are rates **within** the request, not the cumulative average or output speed. A benchmark on a fresh 512-token prompt misses most of this cost.
 ## Quality and placement
 
 The higher-quality candidate, AtomicChat AD-IQ1-Quality-v4, has only been checked with the memory planner. At 176,128 tokens with Q8_0 KV and the PLE on the host, the projection was 16,539 MiB for GPU-resident experts, or 15,679 MiB with the experts from the first four layers on the CPU. We have no measured throughput or quality result for either placement. The deployed model is AD-IQ2_XS. The retrieval test establishes that one near-full prompt worked, not equivalence to full-precision weights.
