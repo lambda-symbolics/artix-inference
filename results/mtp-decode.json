@@ -1,0 +1,19 @@
+{
+  "vulkan_commit":"670550e67bb82ce444e2e461f027c6f77d848e1c",
+  "qwen4exp_cpp_commit":"0a069810e605f3d5486bfea489164dba46647614",
+  "qwen4exp_cpp_sha256":"e2dd53186c2ec62e495fb60cf2e9efdacfa82ba7be1150f28ed89663474016c3",
+  "task":"return the comma-separated integers from 1 through 80",
+  "context":8192,"prompt_tokens":45,"temperature":0,"reasoning_effort":"low",
+  "kv":"q8_0","draft_kv":"q8_0","batch":512,"ubatch":512,
+  "timed_trials":[
+    {"max_tokens":512,"depth":0,"correct":false,"finish_reason":"length","generated":512,"decode_tps":99.23},
+    {"max_tokens":512,"depth":1,"correct":false,"finish_reason":"length","generated":512,"decode_tps":123.31,"drafted":260,"accepted":251},
+    {"max_tokens":2048,"depth":0,"correct":true,"finish_reason":"stop","generated":745,"prefill_ms":275.087,"decode_ms":7501.685,"decode_tps":99.177718,"sampled_peak_board_bytes":12606853120},
+    {"max_tokens":2048,"depth":1,"correct":true,"finish_reason":"stop","generated":550,"prefill_ms":329.594,"decode_ms":4483.676,"decode_tps":122.444173,"drafted":279,"accepted":270,"sampled_peak_board_bytes":13196488704}
+  ],
+  "no_weight_allocation_estimates":[
+    {"context":8192,"target_weights_bytes":12412618240,"target_context_bytes":186498048,"target_compute_bytes":147791188,"draft_context_bytes":11681792,"draft_compute_bytes":82291972,"combined_bytes":12840881240},
+    {"context":176128,"target_weights_bytes":12412618240,"target_context_bytes":2470427648,"target_compute_bytes":469421396,"draft_context_bytes":240074752,"draft_compute_bytes":396213508,"combined_bytes":15988755544}
+  ],
+  "long_context_decision":{"board_mib":16368,"allowance_mib":640,"projected_headroom_mib":480,"minimum_headroom_mib":512,"loaded":false,"deployed":false}
+}
