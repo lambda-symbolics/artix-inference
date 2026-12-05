@@ -11,6 +11,11 @@ port=18741; ep=http://127.0.0.1:$port; mode=${MODE:?}; ub=${UB:-512}; batch=${BA
 d=$(mktemp -d "$b/tune-sparse-XXXXXXXX"); cd "$d"; echo "$d ($mode, batch=$batch/$ub, threads-batch=$tb)"
 exec 9>"$b/gpu.lock"; flock -n 9
 test -r "$lib/libggml-vulkan.so.1"; cmp /etc/s6/config/llama.conf /etc/s6/config/llama-profiles/router-sparse-176128.conf
+export MESA_VK_DEVICE_SELECT='1002:747e!'
+s6-setuidgid llama-svc env LD_LIBRARY_PATH="$lib" llama-cli --list-devices > devices 2>&1
+awk '/^  Vulkan[0-9]+:/{n++; if ($0 !~ /RX 7800 XT/) exit 1} END{if (n != 1) exit 1}' devices
+card=/sys/class/drm/card1/device
+test "$(cat "$card/vendor")/$(cat "$card/device")" = '0x1002/0x747e'
 idle(){ curl --noproxy '*' -fsS --max-time 10 "$u/metrics?model=$m&autoload=false" > metrics && awk '$1=="llamacpp:requests_processing"||$1=="llamacpp:requests_deferred"{if($2!=0)exit 1;n++}END{if(n!=2)exit 1}' metrics; }; idle
 case $mode in plan) :;; prefill) : "${REQUEST:?give an absolute path to the benchmark JSON}"; test -r "$REQUEST";; cache|decode) test -r "${CLIENT:?path to the benchmark client}";; profile) test -r "${PROFILE:?path to profile-vulkan-prefill.sh}";; *) exit 2;; esac
 set -- --device Vulkan0 -m "$model" -c 176128 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -ot per_layer_token_embd=CPU -t 6 -tb "$tb" -b "$batch" -ub "$ub"
@@ -35,7 +40,7 @@ worker_lib=$lib
 if test "$mode" = decode && test -n "${GRAPH_LIB:-}"; then
     test -r "$GRAPH_LIB/libllama.so.1"; worker_lib=$GRAPH_LIB:$lib
 fi
-cd /; s6-setuidgid llama-svc env -i HOME=/var/lib/llama/home XDG_CACHE_HOME=/var/cache/llama PATH=/usr/local/bin:/usr/bin LD_LIBRARY_PATH="$worker_lib" GGML_VK_TRY_SPARSE_PREFILL=1 /usr/local/bin/llama-server "$@" --alias "$m" --host 127.0.0.1 --port "$port" --no-webui --metrics -np 1 --fit off --load-mode mmap --lazy-mode on --cache-ram "${CACHE_MIB:-5120}" --slot-prompt-similarity "${SIM:-0.90}" --ctx-checkpoints "${CHECKPOINTS:-32}" --checkpoint-min-step "${SPACING:-8192}" >"$d/server.log" 2>&1 9>&- & srv=$!; cd "$d"
+cd /; s6-setuidgid llama-svc env -i MESA_VK_DEVICE_SELECT="$MESA_VK_DEVICE_SELECT" HOME=/var/lib/llama/home XDG_CACHE_HOME=/var/cache/llama PATH=/usr/local/bin:/usr/bin LD_LIBRARY_PATH="$worker_lib" GGML_VK_TRY_SPARSE_PREFILL=1 /usr/local/bin/llama-server "$@" --alias "$m" --host 127.0.0.1 --port "$port" --no-webui --metrics -np 1 --fit off --load-mode mmap --lazy-mode on --cache-ram "${CACHE_MIB:-5120}" --slot-prompt-similarity "${SIM:-0.90}" --ctx-checkpoints "${CHECKPOINTS:-32}" --checkpoint-min-step "${SPACING:-8192}" >"$d/server.log" 2>&1 9>&- & srv=$!; cd "$d"
 i=0; until curl -fs --max-time 2 "$ep/health" >/dev/null; do i=$((i+1)); kill -0 "$srv" && test "$i" -le 90 || { tail -12 server.log; exit 1; }; sleep 1; done; grep -Fq "$lib/libggml-vulkan.so.1" /proc/$srv/maps
 if test "$mode" = decode && test -n "${GRAPH_LIB:-}"; then grep -Fq "$GRAPH_LIB/libllama.so.1" /proc/$srv/maps; fi
 (while :; do printf '%s %s\n' "$(cat /sys/class/drm/card1/device/mem_info_vram_used)" "$(awk '$1=="MemAvailable:"{print $2}' /proc/meminfo)"; sleep 1; done) >resources 9>&- & sampler=$!

@@ -19,12 +19,15 @@ probe(){ curl --noproxy '*' -fsS --max-time 120 -H 'Content-Type: application/js
 activate(){ install -m 644 "$1" "$conf.next" && mv -f "$conf.next" "$conf"; }
 idle
 cmp "$conf" "$p/router-cached-176128.conf"
-grep -Fxq 'ENVIRONMENT=""' "$conf"
+pin='MESA_VK_DEVICE_SELECT=1002:747e!'
+grep -Fxq "ENVIRONMENT=\"$pin\"" "$conf"
 install -d -m 755 "$lib"
 if test -e "$lib/libggml-vulkan.so.1"; then cmp "$src" "$lib/libggml-vulkan.so.1"; else install -m 755 "$src" "$lib/libggml-vulkan.so.1"; fi
 env LD_LIBRARY_PATH="$lib" ldd /usr/local/bin/llama-server > ldd.txt
 grep -Fq "$lib/libggml-vulkan.so.1" ldd.txt
-sed "s|^ENVIRONMENT=\"\"$|ENVIRONMENT=\"LD_LIBRARY_PATH=$lib GGML_VK_TRY_SPARSE_PREFILL=1\"|" "$conf" > sparse.conf
+s6-setuidgid llama-svc env "$pin" LD_LIBRARY_PATH="$lib" /usr/local/bin/llama-cli --list-devices > devices 2>&1
+awk '/^  Vulkan[0-9]+:/{n++; if ($0 !~ /RX 7800 XT/) exit 1} END{if (n != 1) exit 1}' devices
+sed "s|^ENVIRONMENT=\"$pin\"$|ENVIRONMENT=\"$pin LD_LIBRARY_PATH=$lib GGML_VK_TRY_SPARSE_PREFILL=1\"|" "$conf" > sparse.conf
 install -m 644 sparse.conf "$p/router-sparse-176128.conf"
 rollback(){ trap - EXIT INT TERM HUP; echo 'Restoring stock cached router' >&2; s6 live stop -t 60000 llama-srv && activate "$p/router-cached-176128.conf" && s6 live start -t 120000 llama-srv && probe "$m" && idle; }
 idle
