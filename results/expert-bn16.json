@@ -1,0 +1,10 @@
+{
+  "trial":"d554265", "baseline":"d4e7672", "deployed":false,
+  "shape":{"op":"MUL_MAT_ID","m":512,"n":512,"k":2048,"n_experts":256,"selected":8,"broadcast_b":true},
+  "cpu_reference_cases_per_arm":2,
+  "kernel_order":["off","on","on","off"],
+  "iq2_xs_us":[1175.91,938.14,938.67,1171.15],"iq2_s_us":[1283.31,1176.69,1178.06,1279.62],
+  "cold_78189_trial_ms":47911.119,
+  "full_window":{"candidate_172016_cold_ms":117299.194,"baseline_172016_cold_ms":115196.304,"candidate_78176_new_ms":47989.438,"baseline_78176_new_ms":47152.942,"return_new_tokens":[23,23],"all_answers_correct":true,"ticket_correct":true,"count_generated":340,"count_decode_tokens_s":70.465645},
+  "decision":"Do not use the global routed tile override. The stand-alone projection shape improved but full prefill did not. The override also covers projections with other dimensions."
+}

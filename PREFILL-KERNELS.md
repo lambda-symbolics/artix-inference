@@ -29,3 +29,7 @@ done
 ```
 
 Require 2/2 attention and 9/9 indexer comparisons per arm and a nonempty timing for the intended shape. In the setup repository generate A and B with `sh bench/long-chats.sh --prepare`. For a full-window run export their absolute paths as `A` and `B`, `CLIENT=$PWD/bench/full-window.pl`, `LLAMA_URL` set to the reserved WireGuard router origin, and `VULKAN_LIB` set to the candidate library directory. With the measured allowance on this board, run `MODE=full EXTRA_MIB=767 QSA_MODE=early INDEXER_BT32=1 sh bench/tune-sparse.sh`. Set `TOOL_CLIENT` and `TOOL_FIXTURE` as in [SPECULATION.md](SPECULATION.md) to check a tool continuation.
+
+## Routed expert trial
+
+A [32 by 16 tile for routed IQ2 projections](https://github.com/lambda-symbolics/llama.cpp/tree/gfx1101-mmid-bn16-trial) was faster in the isolated gate/up shape. IQ2_XS fell from 1.17 ms to 0.94 ms, and IQ2_S from 1.28 ms to 1.18 ms. Both passed the CPU comparison. Across the whole model the same override made the cold 172,016-token prefill slower: **117.30s versus 115.20s**. It also affected other routed projections. We did not deploy it. See [the timings](results/expert-bn16.json).
