@@ -1,0 +1,32 @@
+{
+  "model": "qwen4-35b-a3b",
+  "messages": [
+    {
+      "role": "user",
+      "content": "Use the supplied tool to read ticket 37. Then give me its label."
+    }
+  ],
+  "tools": [
+    {
+      "type": "function",
+      "function": {
+        "name": "ticket_lookup",
+        "description": "Return a ticket label for one integer ID.",
+        "parameters": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id"
+          ]
+        }
+      }
+    }
+  ],
+  "temperature": 0,
+  "max_tokens": 192,
+  "reasoning_effort": "low"
+}

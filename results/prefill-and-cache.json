@@ -1,0 +1,17 @@
+{
+  "old_cold_tok_s": 553.810609842724,
+  "new_cold_tok_s": 719.6140774160855,
+  "percent_less_time": 23.040609234426192,
+  "percent_faster": 29.93865856424234,
+  "second_cold_tok_s": 1014.1427220373682,
+  "restored_A": {
+    "wall_s": 1.439352,
+    "cached": 172037,
+    "new": 23
+  },
+  "restored_B": {
+    "wall_s": 1.659013,
+    "cached": 78200,
+    "new": 23
+  }
+}
