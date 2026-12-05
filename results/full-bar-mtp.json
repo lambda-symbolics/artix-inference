@@ -1,0 +1,10 @@
+{
+  "scope":"Full BAR, 176128 slot, Q8 target and draft KV, depth-one MTP, same cold 172016-token ledger. Each arm stopped on its first prompt.",
+  "board_bytes":17163091968,
+  "min_free_bytes":536870912,
+  "min_available_host_kib":3145728,
+  "trials":[
+    {"target_ub":512,"draft_ub":128,"combined_planner_bytes":15734302296,"projected_free_mib":595,"last_logged_tokens":98829,"last_logged_prefill_s":78.41,"sample_count":337,"peak_board_bytes":16629338112,"min_available_host_kib":13948144,"stop":"VRAM guard"},
+    {"target_ub":256,"draft_ub":128,"combined_planner_bytes":15475968600,"projected_free_mib":754,"last_logged_tokens":155661,"last_logged_prefill_s":158.07,"sample_count":641,"peak_board_bytes":16697397248,"min_available_host_kib":13948672,"stop":"VRAM guard"}
+  ]
+}
