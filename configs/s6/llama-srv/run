@@ -1,0 +1,11 @@
+#!/bin/execlineb -P
+fdmove -c 2 1
+envfile /etc/s6/config/llama.conf
+importas -u ENGINE ENGINE
+importas -sCu OPTIONS OPTIONS
+importas -sCuD "" ENVIRONMENT ENVIRONMENT
+s6-notifyoncheck -d -3 3 -s 1000 -w 1000 -t 5000 -T 600000 -n 0
+-c "s6-setuidgid llama-svc redirfd -w 1 /dev/null redirfd -w 2 /dev/null curl --noproxy * -fsS --max-time 4 http://192.0.2.1:8080/health"
+s6-setuidgid llama-svc
+/usr/bin/env -i HOME=/var/lib/llama/home XDG_CACHE_HOME=/var/cache/llama PATH=/usr/local/bin:/usr/bin ${ENVIRONMENT}
+${ENGINE} ${OPTIONS}
