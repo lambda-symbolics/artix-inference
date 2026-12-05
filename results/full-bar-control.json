@@ -1,0 +1,15 @@
+{
+  "scope": "Fresh supervised sparse Qwen worker, full BAR, iGPU desktop, one 176128-token slot, Q8_0 KV, page cache not dropped. HTTP from the host to the WireGuard origin.",
+  "vulkan_fork": "670550e67bb82ce444e2e461f027c6f77d848e1c",
+  "sequence": [
+    {"id":"A1","correct":true,"stop":"stop","total":172016,"cached":0,"new":172016,"prefill_ms":130487.329,"generated":22,"decode_ms":347.547,"wall_s":130.879822},
+    {"id":"B1","correct":true,"stop":"stop","total":78189,"cached":13,"new":78176,"prefill_ms":53684.708,"generated":12,"decode_ms":146.406,"wall_s":54.756192},
+    {"id":"A2","correct":true,"stop":"stop","total":172060,"cached":172037,"new":23,"prefill_ms":249.453,"generated":31,"decode_ms":454.202,"wall_s":1.581173},
+    {"id":"B2","correct":true,"stop":"stop","total":78223,"cached":78200,"new":23,"prefill_ms":208.438,"generated":18,"decode_ms":233.697,"wall_s":1.193307},
+    {"id":"A-count","correct":true,"stop":"stop","total":172124,"cached":172090,"new":34,"prefill_ms":247.311,"generated":383,"decode_ms":5383.679,"server_decode_tokens_s":70.955196,"wall_s":6.217511}
+  ],
+  "nominal_sample_interval_s": 0.25,
+  "samples": 766,
+  "sequence_max_sampled_vram_bytes": 15777959936,
+  "sequence_min_sampled_mem_available_kib": 8813828
+}

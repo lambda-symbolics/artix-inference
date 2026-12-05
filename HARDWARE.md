@@ -9,7 +9,7 @@ Hardware used for the [benchmarks](MEASUREMENTS.md), as of December 5, 2026:
 | System memory | 2 × 8 GiB DDR4, both configured at 3,200 MT/s |
 | Inference GPU | Sapphire Radeon RX 7800 XT, Navi 32 (`gfx1101`), nominal 16 GiB VRAM. The driver reports 16,368 MiB. |
 | PCIe | Host root port: 8 GT/s ×16 (PCIe 3.0). GPU endpoint behind the bridge: 16 GT/s ×16 (PCIe 4.0). Host transfers traverse the slower link. |
-| Resizable BAR | 256 MiB CPU-visible VRAM aperture during measurements |
+| Resizable BAR | Originally a 256 MiB CPU-visible aperture. With Above 4G decoding and ReBAR enabled, the BAR is 16 GiB and the driver reports all 16,368 MiB visible. The desktop uses the 5500GT iGPU in the [full-BAR control](results/full-bar-control.json). |
 | Model storage | Patriot P300 256 GB NVMe SSD, local ext4 filesystem |
 | Other drives | SPCC 256 GB SATA SSD and WD Red Plus 2 TB SATA HDD (`WD20EFPX`). Neither holds the models. |
 | OS and swap | Artix Linux x86-64, s6, kernel `7.3.6-artix1-1`, 8 GiB swap |
