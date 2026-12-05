@@ -1,0 +1,14 @@
+{
+  "scope": "s6 router over WireGuard after restarting the service; fresh Qwen slot; filesystem page cache not cleared",
+  "vulkan_fork": "670550e67bb82ce444e2e461f027c6f77d848e1c",
+  "sequence": [
+    {"id":"A1","answer":"amberlark","stop":"stop","total":172016,"cached":0,"new":172016,"prefill_ms":127265.715,"wall_s":127.638245},
+    {"id":"B1","answer":"bluejay","stop":"stop","total":78189,"cached":13,"new":78176,"prefill_ms":54684.684,"wall_s":56.748542},
+    {"id":"A2","answer":"amberlark","stop":"stop","total":172060,"cached":172037,"new":23,"prefill_ms":243.779,"wall_s":3.669500},
+    {"id":"B2","answer":"bluejay","stop":"stop","total":78223,"cached":78200,"new":23,"prefill_ms":207.85,"wall_s":1.959507}
+  ],
+  "A_nvme_bytes_read": 57491456,
+  "A_worker_bytes_read": 56377344,
+  "sequence_max_sampled_vram_bytes": 15615586304,
+  "sequence_min_sampled_mem_available_kib": 9966008
+}
