@@ -4,7 +4,7 @@
 
 On December 5, 2026, we sent the same 172,016-token prompt to Qwen twice, once per configuration. Each run started with zero cached tokens. An override was buried one-third of the way through a synthetic ledger. Qwen returned the correct word on both runs. The weights, GPU placement, 176,128-token window, 512-token logical batch and Q8_0 key/value precision were the same.
 
-| Setting | Previous profile | Active Qwen profile |
+| Stock Vulkan setting | Original profile | Tuned stock profile |
 | --- | ---: | ---: |
 | GPU microbatch | 128 | 512 |
 | Host prompt cache limit | 0 | 5 GiB |
@@ -29,6 +29,8 @@ Qwen has one active slot plus a 5120 MiB limit for saved prompt states in system
 ## Autolith and generation
 
 A real sandboxed Autolith child on Qwen called a file-reading tool and returned exactly the first line it had read. An independent API test called a ticket lookup and correctly used its return value. Before the cache change, the child's cold 74,748-token prefill took 104s at microbatch 128. One uninterrupted follow-up took 11s and processed 4,960 new tokens. Interleaving another request before a tool continuation forced about 75k tokens of prefill again. The alternating-chat tests above measure that specific cost after the change. They do not measure general agent quality.
+
+After deploying sparse Vulkan, a sandboxed Qwen child read a specified workspace line and returned that exact line. The final continuation evaluated 5,066 new tokens in 3.66s. The worker released the slot at 75,557 tokens without truncation. See the [sanitized tool-turn result](results/tool-turn.json).
 
 The original near-full run reported 59.26 generated tokens/s over 22 completion tokens. Short benchmarks below use a different context, so their generation rates should not be used to predict near-full speed.
 

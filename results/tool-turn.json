@@ -1,0 +1,10 @@
+{
+  "backend_commit": "670550e67bb82ce444e2e461f027c6f77d848e1c",
+  "model": "artix/qwen4-35b-a3b",
+  "test": "sandboxed Autolith child, one resource.read of a selected workspace line",
+  "observed_tool_result": true,
+  "exact_final_answer": true,
+  "reasoning_effort": "low",
+  "worker_at_final_release": {"tokens": 75557, "truncated": false},
+  "final_continuation_prefill": {"new_tokens": 5066, "seconds": 3.66}
+}
