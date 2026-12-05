@@ -6,6 +6,7 @@ On December 5, 2026, Qwen found a buried approval word in a 172,016-token prompt
 
 Use `artix/qwen4-35b-a3b` in Autolith. `artix/inkling-2-mini` is the alternate. Switching models unloads the previous worker and discards its in-memory prompt cache.
 
+* [Machine specifications](HARDWARE.md): CPU, GPU, RAM, motherboard, PCIe link and model storage.
 * [Setup and rollback](SETUP.md): engine revision, model sources, s6 definitions, client settings and health checks.
 * [Measurements](MEASUREMENTS.md): cold prefill, alternating chats, tool use, backend comparisons and the limits of the tests.
 * [Active model preset](configs/models-cached-176128.ini) and [previous preset](configs/models-176128.ini).
