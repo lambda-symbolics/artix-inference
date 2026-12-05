@@ -1,0 +1,17 @@
+{
+  "engine_commit": "a85f08ef559397af752c99849cf574c1c1f1f4fa",
+  "vulkan_library_sha256": "27c0e46e27bc29519717537cb934d9074e5a8facff93bc368a4fa8f5eed70ec3",
+  "gpu": "Radeon RX 7800 XT",
+  "shaders_validated": 26,
+  "cpu_reference_cases_passed": {"off": 3, "on": 3},
+  "activation_type": "q8_1",
+  "cooperative_matrix_native_mnk": [16, 16, 16],
+  "permutation": ["off", "on", "on", "off"],
+  "matmul_graph_runs": [
+    {"m": 12288, "n": 512, "k": 2048, "tile_mn": [64, 128], "split_k": 1,
+     "us_per_run": [882.98, 900.75, 902.25, 907.52]},
+    {"m": 2048, "n": 512, "k": 4096, "tile_mn": [64, 128], "split_k": 1,
+     "us_per_run": [405.69, 403.94, 403.79, 405.57]}
+  ],
+  "deployed": false
+}

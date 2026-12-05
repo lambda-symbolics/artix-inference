@@ -33,3 +33,7 @@ Require 2/2 attention and 9/9 indexer comparisons per arm and a nonempty timing 
 ## Routed expert trial
 
 A [32 by 16 tile for routed IQ2 projections](https://github.com/lambda-symbolics/llama.cpp/tree/gfx1101-mmid-bn16-trial) was faster in the isolated gate/up shape. IQ2_XS fell from 1.17 ms to 0.94 ms, and IQ2_S from 1.28 ms to 1.18 ms. Both passed the CPU comparison. Across the whole model the same override made the cold 172,016-token prefill slower: **117.30s versus 115.20s**. It also affected other routed projections. We did not deploy it. See [the timings](results/expert-bn16.json).
+
+## Dense Q6 trial
+
+We tried [reusing activation fragments across rows](https://github.com/lambda-symbolics/llama.cpp/tree/gfx1101-q6-cm1-reuse-b) in the dense Q6_K integer cooperative matrix shader. Both arms passed three comparisons against CPU, and the dispatch trace showed the intended path with native 16×16×16 matrices. For the larger projection (12,288 × 512 × 2,048), the two control measurements bracketed the two reuse measurements. For the other projection (2,048 × 512 × 4,096), the graph took 405.6–405.7 µs without reuse and 403.8–403.9 µs with reuse. That is less than 0.5%, including activation conversion. We kept the deployed shader and did not time a full prompt with this variant. See [the four runs per shape](results/dense-q6-cm1.json).
