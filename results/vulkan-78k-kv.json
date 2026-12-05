@@ -1,0 +1,19 @@
+{
+  "ctx": 81920,
+  "q8_0": {
+    "answer": "bluejay",
+    "finish": "stop",
+    "prompt_tokens": 78189,
+    "cache_n": 0,
+    "prompt_ms": 77036.602,
+    "prompt_tok_s": 1014.9590969757467
+  },
+  "f16": {
+    "answer": "bluejay",
+    "finish": "stop",
+    "prompt_tokens": 78189,
+    "cache_n": 0,
+    "prompt_ms": 77470.743,
+    "prompt_tok_s": 1009.2713322757211
+  }
+}
