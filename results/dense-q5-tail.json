@@ -1,0 +1,17 @@
+{
+  "engine_commit": "c5f6ba5e3a9bdba178fc4c6217365756212f8d39",
+  "vulkan_library_sha256": "7aa5021d324f13314c569439668aaa3bc3505f8de2263d679c81dca296efd1a5",
+  "gpu": "Radeon RX 7800 XT",
+  "m_n_k": [260, 512, 8192],
+  "cpu_reference_cases_passed": {"off": 1, "on": 1},
+  "tile_mn": {"off": [128, 128], "on": [64, 64]},
+  "split_k": {"off": 5, "on": 3},
+  "permutation": ["off", "on", "on", "off"],
+  "matmul_graph_us_per_run": [134.23, 120.60, 120.77, 138.98],
+  "prefill_new_tokens_per_arm": 78189,
+  "prefill_cached_tokens_per_arm": 0,
+  "prefill_ms": {"off": 47228.736, "on": 47159.618},
+  "max_board_vram_bytes": {"off": 15316586496, "on": 15277891584},
+  "exact_retrieval_passed": true,
+  "deployed": false
+}
