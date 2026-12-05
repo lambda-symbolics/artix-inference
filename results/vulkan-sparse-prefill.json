@@ -1,0 +1,20 @@
+{
+  "base": "1579b02545274244eb159d204218d8dfab37baf0",
+  "tested_fork_with_fixture": "670550e67bb82ce444e2e461f027c6f77d848e1c",
+  "device": "RX 7800 XT, Vulkan0",
+  "context": 176128,
+  "batch": 512,
+  "microbatch": 512,
+  "kv_types": ["q8_0", "q8_0"],
+  "reference_case": {"queries":16, "kv_positions":33280, "kv_heads":2, "q_heads_per_kv_head":8, "sparse_bound":2051, "off_vs_cpu":"OK", "on_vs_cpu":"OK"},
+  "stock_comparison": "long-backends.json#vulkan",
+  "first_cold": {"tokens":172016, "cache_n":0, "prompt_n":172016, "prompt_ms":127270.25, "prompt_per_second":1351.58059326512, "predicted_n":22, "predicted_per_second":62.6925557068138, "wall_s":127.642487, "answer":"amberlark", "finish":"stop"},
+  "fresh_worker_sequence": [
+    {"id":"A1", "tokens":172016, "cache_n":0, "prompt_n":172016, "prompt_ms":127262.755, "prompt_per_second":1351.66019311777, "predicted_n":22, "predicted_per_second":62.9881582262535, "wall_s":127.630934, "answer":"amberlark", "finish":"stop"},
+    {"id":"B1", "tokens":78189, "cache_n":13, "prompt_n":78176, "prompt_ms":53093.859, "prompt_per_second":1472.41133856931, "predicted_n":12, "predicted_per_second":73.4748949642979, "wall_s":54.559881, "answer":"bluejay", "finish":"stop"},
+    {"id":"A2", "tokens":172060, "cache_n":172037, "prompt_n":23, "prompt_ms":240.376, "prompt_per_second":95.6834292941059, "predicted_n":31, "predicted_per_second":62.5132840728655, "wall_s":1.569672, "answer":"amberlark", "finish":"stop"},
+    {"id":"B2", "tokens":78223, "cache_n":78200, "prompt_n":23, "prompt_ms":209.745, "prompt_per_second":109.656964409164, "predicted_n":18, "predicted_per_second":68.4349726863947, "wall_s":1.62128, "answer":"bluejay", "finish":"stop"}
+  ],
+  "first_run_progress": {"token_start_exclusive":153613, "token_end_inclusive":169997, "elapsed_s_at_start":110.86, "elapsed_s_at_end":124.97},
+  "partial_memory_sampling": {"scope":"45 samples at 2s intervals, beginning partway through the repeat", "max_sampled_board_bytes":15614353408, "min_sampled_mem_available_kib":11057140}
+}
