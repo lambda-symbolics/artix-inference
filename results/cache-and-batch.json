@@ -1,0 +1,657 @@
+{
+  "cache": [
+    {
+      "similarity": 0.90,
+      "checkpoints": 32,
+      "spacing": 8192,
+      "cache_mib": 5120,
+      "replies": [
+        {
+          "answer": "maple",
+          "cached": 0,
+          "id": "A0",
+          "ms": 15830.903,
+          "new": 25482,
+          "total": 25482
+        },
+        {
+          "answer": "maple",
+          "cached": 25554,
+          "id": "A1",
+          "ms": 1101.777,
+          "new": 1183,
+          "total": 26737
+        },
+        {
+          "answer": "maple",
+          "cached": 26815,
+          "id": "A2",
+          "ms": 1042.68,
+          "new": 1183,
+          "total": 27998
+        },
+        {
+          "answer": "maple",
+          "cached": 28001,
+          "id": "A3",
+          "ms": 1078.413,
+          "new": 1183,
+          "total": 29184
+        },
+        {
+          "answer": "maple",
+          "cached": 29187,
+          "id": "A4",
+          "ms": 1118.822,
+          "new": 1183,
+          "total": 30370
+        },
+        {
+          "answer": "maple",
+          "cached": 30375,
+          "id": "A5",
+          "ms": 1147.489,
+          "new": 1183,
+          "total": 31558
+        },
+        {
+          "answer": "maple",
+          "cached": 31564,
+          "id": "A6",
+          "ms": 1159.12,
+          "new": 1183,
+          "total": 32747
+        },
+        {
+          "answer": "maple",
+          "cached": 32753,
+          "id": "A7",
+          "ms": 998.53,
+          "new": 1183,
+          "total": 33936
+        },
+        {
+          "answer": "maple",
+          "cached": 33942,
+          "id": "A8",
+          "ms": 999.793,
+          "new": 1183,
+          "total": 35125
+        },
+        {
+          "answer": "maple",
+          "cached": 35131,
+          "id": "A9",
+          "ms": 1010.798,
+          "new": 1183,
+          "total": 36314
+        },
+        {
+          "answer": "maple",
+          "cached": 36320,
+          "id": "A10",
+          "ms": 975.413,
+          "new": 1273,
+          "total": 37593
+        },
+        {
+          "answer": "maple",
+          "cached": 37599,
+          "id": "A11",
+          "ms": 949.798,
+          "new": 1273,
+          "total": 38872
+        },
+        {
+          "answer": "maple",
+          "cached": 38878,
+          "id": "A12",
+          "ms": 956.355,
+          "new": 1273,
+          "total": 40151
+        },
+        {
+          "answer": "maple",
+          "cached": 40157,
+          "id": "A13",
+          "ms": 988.464,
+          "new": 1273,
+          "total": 41430
+        },
+        {
+          "answer": "maple",
+          "cached": 41436,
+          "id": "A14",
+          "ms": 1037.956,
+          "new": 1273,
+          "total": 42709
+        },
+        {
+          "answer": "maple",
+          "cached": 42715,
+          "id": "A15",
+          "ms": 1056.576,
+          "new": 1273,
+          "total": 43988
+        },
+        {
+          "answer": "maple",
+          "cached": 43994,
+          "id": "A16",
+          "ms": 1057.856,
+          "new": 1273,
+          "total": 45267
+        },
+        {
+          "answer": "maple",
+          "cached": 45273,
+          "id": "A17",
+          "ms": 1059.223,
+          "new": 1273,
+          "total": 46546
+        },
+        {
+          "answer": "maple",
+          "cached": 46552,
+          "id": "A18",
+          "ms": 1064.258,
+          "new": 1273,
+          "total": 47825
+        },
+        {
+          "answer": "maple",
+          "cached": 47831,
+          "id": "A19",
+          "ms": 1063.735,
+          "new": 1273,
+          "total": 49104
+        },
+        {
+          "answer": "maple",
+          "cached": 49110,
+          "id": "A20",
+          "ms": 1008.251,
+          "new": 1273,
+          "total": 50383
+        },
+        {
+          "answer": "willow",
+          "cached": 24970,
+          "id": "B0",
+          "ms": 6494.092,
+          "new": 8211,
+          "total": 33181
+        },
+        {
+          "answer": "maple",
+          "cached": 50389,
+          "id": "A-return",
+          "ms": 194.548,
+          "new": 16,
+          "total": 50405
+        },
+        {
+          "answer": "willow",
+          "cached": 33201,
+          "id": "B-return",
+          "ms": 207.308,
+          "new": 16,
+          "total": 33217
+        }
+      ]
+    },
+    {
+      "similarity": 0.50,
+      "checkpoints": 32,
+      "spacing": 8192,
+      "cache_mib": 5120,
+      "replies": [
+        {
+          "answer": "maple",
+          "cached": 0,
+          "id": "A0",
+          "ms": 15805.676,
+          "new": 25482,
+          "total": 25482
+        },
+        {
+          "answer": "maple",
+          "cached": 25554,
+          "id": "A1",
+          "ms": 1097.151,
+          "new": 1183,
+          "total": 26737
+        },
+        {
+          "answer": "maple",
+          "cached": 26815,
+          "id": "A2",
+          "ms": 1038.567,
+          "new": 1183,
+          "total": 27998
+        },
+        {
+          "answer": "maple",
+          "cached": 28001,
+          "id": "A3",
+          "ms": 1045.766,
+          "new": 1183,
+          "total": 29184
+        },
+        {
+          "answer": "maple",
+          "cached": 29187,
+          "id": "A4",
+          "ms": 1038.13,
+          "new": 1183,
+          "total": 30370
+        },
+        {
+          "answer": "maple",
+          "cached": 30375,
+          "id": "A5",
+          "ms": 1099.506,
+          "new": 1183,
+          "total": 31558
+        },
+        {
+          "answer": "maple",
+          "cached": 31564,
+          "id": "A6",
+          "ms": 1161.043,
+          "new": 1183,
+          "total": 32747
+        },
+        {
+          "answer": "maple",
+          "cached": 32753,
+          "id": "A7",
+          "ms": 999.269,
+          "new": 1183,
+          "total": 33936
+        },
+        {
+          "answer": "maple",
+          "cached": 33942,
+          "id": "A8",
+          "ms": 1000.319,
+          "new": 1183,
+          "total": 35125
+        },
+        {
+          "answer": "maple",
+          "cached": 35131,
+          "id": "A9",
+          "ms": 1010.1,
+          "new": 1183,
+          "total": 36314
+        },
+        {
+          "answer": "maple",
+          "cached": 36320,
+          "id": "A10",
+          "ms": 999.312,
+          "new": 1273,
+          "total": 37593
+        },
+        {
+          "answer": "maple",
+          "cached": 37599,
+          "id": "A11",
+          "ms": 962.69,
+          "new": 1273,
+          "total": 38872
+        },
+        {
+          "answer": "maple",
+          "cached": 38878,
+          "id": "A12",
+          "ms": 953.906,
+          "new": 1273,
+          "total": 40151
+        },
+        {
+          "answer": "maple",
+          "cached": 40157,
+          "id": "A13",
+          "ms": 957.791,
+          "new": 1273,
+          "total": 41430
+        },
+        {
+          "answer": "maple",
+          "cached": 41436,
+          "id": "A14",
+          "ms": 958.799,
+          "new": 1273,
+          "total": 42709
+        },
+        {
+          "answer": "maple",
+          "cached": 42715,
+          "id": "A15",
+          "ms": 999.425,
+          "new": 1273,
+          "total": 43988
+        },
+        {
+          "answer": "maple",
+          "cached": 43994,
+          "id": "A16",
+          "ms": 1059.274,
+          "new": 1273,
+          "total": 45267
+        },
+        {
+          "answer": "maple",
+          "cached": 45273,
+          "id": "A17",
+          "ms": 1065.286,
+          "new": 1273,
+          "total": 46546
+        },
+        {
+          "answer": "maple",
+          "cached": 46552,
+          "id": "A18",
+          "ms": 1064.564,
+          "new": 1273,
+          "total": 47825
+        },
+        {
+          "answer": "maple",
+          "cached": 47831,
+          "id": "A19",
+          "ms": 1071.581,
+          "new": 1273,
+          "total": 49104
+        },
+        {
+          "answer": "maple",
+          "cached": 49110,
+          "id": "A20",
+          "ms": 1011.724,
+          "new": 1273,
+          "total": 50383
+        },
+        {
+          "answer": "willow",
+          "cached": 24970,
+          "id": "B0",
+          "ms": 6490.027,
+          "new": 8211,
+          "total": 33181
+        },
+        {
+          "answer": "maple",
+          "cached": 25463,
+          "id": "A-return",
+          "ms": 16567.553,
+          "new": 24942,
+          "total": 50405
+        },
+        {
+          "answer": "willow",
+          "cached": 25463,
+          "id": "B-return",
+          "ms": 6198.24,
+          "new": 7754,
+          "total": 33217
+        }
+      ]
+    },
+    {
+      "similarity": 0.50,
+      "checkpoints": 64,
+      "spacing": 2048,
+      "cache_mib": 6144,
+      "replies": [
+        {
+          "answer": "maple",
+          "cached": 0,
+          "id": "A0",
+          "ms": 15766.031,
+          "new": 25482,
+          "total": 25482
+        },
+        {
+          "answer": "maple",
+          "cached": 25554,
+          "id": "A1",
+          "ms": 1093.557,
+          "new": 1183,
+          "total": 26737
+        },
+        {
+          "answer": "maple",
+          "cached": 26815,
+          "id": "A2",
+          "ms": 1035.912,
+          "new": 1183,
+          "total": 27998
+        },
+        {
+          "answer": "maple",
+          "cached": 28001,
+          "id": "A3",
+          "ms": 1044.142,
+          "new": 1183,
+          "total": 29184
+        },
+        {
+          "answer": "maple",
+          "cached": 29187,
+          "id": "A4",
+          "ms": 1036.908,
+          "new": 1183,
+          "total": 30370
+        },
+        {
+          "answer": "maple",
+          "cached": 30375,
+          "id": "A5",
+          "ms": 1087.163,
+          "new": 1183,
+          "total": 31558
+        },
+        {
+          "answer": "maple",
+          "cached": 31564,
+          "id": "A6",
+          "ms": 1146.639,
+          "new": 1183,
+          "total": 32747
+        },
+        {
+          "answer": "maple",
+          "cached": 32753,
+          "id": "A7",
+          "ms": 998.814,
+          "new": 1183,
+          "total": 33936
+        },
+        {
+          "answer": "maple",
+          "cached": 33942,
+          "id": "A8",
+          "ms": 999.948,
+          "new": 1183,
+          "total": 35125
+        },
+        {
+          "answer": "maple",
+          "cached": 35131,
+          "id": "A9",
+          "ms": 999.742,
+          "new": 1183,
+          "total": 36314
+        },
+        {
+          "answer": "maple",
+          "cached": 36320,
+          "id": "A10",
+          "ms": 1149.39,
+          "new": 1273,
+          "total": 37593
+        },
+        {
+          "answer": "maple",
+          "cached": 37599,
+          "id": "A11",
+          "ms": 982.333,
+          "new": 1273,
+          "total": 38872
+        },
+        {
+          "answer": "maple",
+          "cached": 38878,
+          "id": "A12",
+          "ms": 948.669,
+          "new": 1273,
+          "total": 40151
+        },
+        {
+          "answer": "maple",
+          "cached": 40157,
+          "id": "A13",
+          "ms": 954.425,
+          "new": 1273,
+          "total": 41430
+        },
+        {
+          "answer": "maple",
+          "cached": 41436,
+          "id": "A14",
+          "ms": 1085.596,
+          "new": 1273,
+          "total": 42709
+        },
+        {
+          "answer": "maple",
+          "cached": 42715,
+          "id": "A15",
+          "ms": 1056.747,
+          "new": 1273,
+          "total": 43988
+        },
+        {
+          "answer": "maple",
+          "cached": 43994,
+          "id": "A16",
+          "ms": 1058.949,
+          "new": 1273,
+          "total": 45267
+        },
+        {
+          "answer": "maple",
+          "cached": 45273,
+          "id": "A17",
+          "ms": 1061.998,
+          "new": 1273,
+          "total": 46546
+        },
+        {
+          "answer": "maple",
+          "cached": 46552,
+          "id": "A18",
+          "ms": 1065.329,
+          "new": 1273,
+          "total": 47825
+        },
+        {
+          "answer": "maple",
+          "cached": 47831,
+          "id": "A19",
+          "ms": 1074.13,
+          "new": 1273,
+          "total": 49104
+        },
+        {
+          "answer": "maple",
+          "cached": 49110,
+          "id": "A20",
+          "ms": 1088.869,
+          "new": 1273,
+          "total": 50383
+        },
+        {
+          "answer": "willow",
+          "cached": 25463,
+          "id": "B0",
+          "ms": 6182.688,
+          "new": 7718,
+          "total": 33181
+        },
+        {
+          "answer": "maple",
+          "cached": 25463,
+          "id": "A-return",
+          "ms": 16834.412,
+          "new": 24942,
+          "total": 50405
+        },
+        {
+          "answer": "willow",
+          "cached": 25463,
+          "id": "B-return",
+          "ms": 6181.058,
+          "new": 7754,
+          "total": 33217
+        }
+      ]
+    }
+  ],
+  "cold_78189": [
+    {
+      "batch": 512,
+      "ubatch": 512,
+      "threads_batch": 6,
+      "answer": "bluejay",
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 78189,
+        "prompt_ms": 53137.571,
+        "prompt_per_token_ms": 0.679604177058154,
+        "prompt_per_second": 1471.4447523391686,
+        "predicted_n": 12,
+        "predicted_ms": 152.815,
+        "predicted_per_token_ms": 13.892272727272728,
+        "predicted_per_second": 71.98246245460197
+      }
+    },
+    {
+      "batch": 512,
+      "ubatch": 512,
+      "threads_batch": 12,
+      "answer": "bluejay",
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 78189,
+        "prompt_ms": 53163.613,
+        "prompt_per_token_ms": 0.6799372418115079,
+        "prompt_per_second": 1470.7239705472991,
+        "predicted_n": 12,
+        "predicted_ms": 149.012,
+        "predicted_per_token_ms": 13.546545454545454,
+        "predicted_per_second": 73.81955815639009
+      }
+    },
+    {
+      "batch": 1024,
+      "ubatch": 768,
+      "threads_batch": 6,
+      "answer": "bluejay",
+      "timings": {
+        "cache_n": 0,
+        "prompt_n": 78189,
+        "prompt_ms": 53398.227,
+        "prompt_per_token_ms": 0.6829378429190807,
+        "prompt_per_second": 1464.262099938262,
+        "predicted_n": 12,
+        "predicted_ms": 150.026,
+        "predicted_per_token_ms": 13.638727272727273,
+        "predicted_per_second": 73.32062442509965
+      }
+    }
+  ]
+}
