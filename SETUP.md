@@ -31,10 +31,10 @@ From this repository run `sh fetch-models.sh /var/lib/llama/models` with an acco
 
 ## Install the s6 services
 
-Start with an Artix s6 host and a working WireGuard tunnel. The router has no application-level authentication. Restrict access to trusted peers. `192.0.2.1` is an example: replace it in **both** `configs/llama.conf` and `configs/s6/llama-srv/run` with the host's WireGuard address.
+Start with an Artix s6 host and a working WireGuard tunnel. The router has no application-level authentication. Restrict access to trusted peers. `192.0.2.1` is an example: substitute the host's WireGuard address in the router configurations and in `configs/s6/llama-srv/run`.
 
 1. Create a system account `llama-svc` in the `render` and `video` groups. Give it read access to the models and ownership of `/var/lib/llama/home` and `/var/cache/llama` (mode 0750). Give the existing `s6log` account ownership of `/var/log/llama` (0750).
-2. Install both `configs/*.ini` files in `/etc/s6/config/llama-profiles/` and `configs/llama.conf` in `/etc/s6/config/`. Make the files root-owned and readable by the service account.
+2. Install both `configs/*.ini` files in `/etc/s6/config/llama-profiles/`. For initial bring-up install the address-adjusted `configs/router-stock-cached.conf` as `/etc/s6/config/llama-profiles/router-cached-176128.conf` and `/etc/s6/config/llama.conf`. Make the files root-owned and readable by the service account. Create `/var/lib/llama/benchmarks` for root-owned trial results and the GPU lock.
 3. Copy the complete `configs/s6/llama-srv` and `configs/s6/llama-log` directories to `/etc/s6/adminsv/`. Preserve the executable modes on `run`. Check that the local dependencies are named `wireguard` and `udevadm`. Run the readiness notifier before dropping privileges. The HTTP probe and inference process run as `llama-svc`.
 4. Review any other pending s6 changes before committing the service set. On the tested Artix frontend:
 
@@ -49,6 +49,8 @@ s6-rc-db contents default | grep llama
 ```
 
 The router preloads Qwen and allows one loaded model. The worker listens on an ephemeral loopback port. Use `ss -lntp` to verify that the router's only external listener is the WireGuard address on port 8080.
+
+To enable the deployed sparse backend, [build the pinned fork and run its CPU-reference checks](SPARSE-PREFILL.md) with the card reserved. Restore the stock router before the switch. On the host, as root, run `LLAMA_URL=http://192.0.2.1:8080 sh deploy-sparse.sh /absolute/path/to/llama-sparse/build/bin/libggml-vulkan.so.1` using your own WireGuard address. The script keeps the existing stock library and activates a versioned copy via the s6 environment. It checks Qwen, switches to Inkling, switches back, and checks Qwen's loaded library and window. The resulting active file is shown in `configs/llama.conf`.
 
 ## Connect from Autolith
 
@@ -68,4 +70,4 @@ Expect one slot and a context of 176128. `autoload=false` lets you inspect a loa
 
 ## Roll back a profile change
 
-Wait for both request counters to reach zero. Stop `llama-srv` with `s6 live stop -t 60000 llama-srv`. Change only `--models-preset` in `/etc/s6/config/llama.conf` to `/etc/s6/config/llama-profiles/models-176128.ini`. Start the service again and repeat the peer checks. That preset restores Qwen's 128-token microbatch and disables the host prompt cache. Restarting clears warm conversation state.
+Reserve the service and check that both request counters are zero. To restore stock Vulkan with the 512-token microbatch and host prompt cache, stop `llama-srv` with `s6 live stop -t 60000 llama-srv`, copy `/etc/s6/config/llama-profiles/router-cached-176128.conf` over `/etc/s6/config/llama.conf`, and run `s6 live start -t 120000 llama-srv`. Repeat the peer checks. For the older 128-token microbatch without a host prompt cache, use the stock file with `--models-preset /etc/s6/config/llama-profiles/models-176128.ini`. Restarting clears warm conversation state.
