@@ -1,0 +1,48 @@
+#!/bin/sh
+# Run one isolated trial on the deployed Artix host. Requires the live slot to be reserved.
+# MODE=plan|cache|prefill|profile|decode, LLAMA_URL points to the active WireGuard router.
+set -eu
+umask 077
+b=/var/lib/llama/benchmarks
+u=${LLAMA_URL:?set the existing router origin}; m=qwen4-35b-a3b
+lib=/usr/local/lib/llama-rdna3-670550e
+model=${MODEL:-/var/lib/llama/models/Qwen4-35B-A3B-AD-IQ2_XS/Qwen4-35B-A3B-AD-IQ2_XS-PLE-00001-of-00002.gguf}
+port=18741; ep=http://127.0.0.1:$port; mode=${MODE:?}; ub=${UB:-512}; batch=${BATCH:-512}; tb=${TB:-6}
+d=$(mktemp -d "$b/tune-sparse-XXXXXXXX"); cd "$d"; echo "$d ($mode, batch=$batch/$ub, threads-batch=$tb)"
+exec 9>"$b/gpu.lock"; flock -n 9
+test -r "$lib/libggml-vulkan.so.1"; cmp /etc/s6/config/llama.conf /etc/s6/config/llama-profiles/router-sparse-176128.conf
+idle(){ curl --noproxy '*' -fsS --max-time 10 "$u/metrics?model=$m&autoload=false" > metrics && awk '$1=="llamacpp:requests_processing"||$1=="llamacpp:requests_deferred"{if($2!=0)exit 1;n++}END{if(n!=2)exit 1}' metrics; }; idle
+case $mode in plan) :;; prefill) : "${REQUEST:?give an absolute path to the benchmark JSON}"; test -r "$REQUEST";; cache|decode) test -r "${CLIENT:?path to the benchmark client}";; profile) test -r "${PROFILE:?path to profile-vulkan-prefill.sh}";; *) exit 2;; esac
+set -- --device Vulkan0 -m "$model" -c 176128 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -ot per_layer_token_embd=CPU -t 6 -tb "$tb" -b "$batch" -ub "$ub"
+if test "$mode" = plan || test "$mode" = prefill; then
+    env LD_LIBRARY_PATH="$lib" GGML_VK_TRY_SPARSE_PREFILL=1 llama-fit-params -fitp on "$@" > fit.log 2>&1
+    cat fit.log
+    # Include observed non-planner use on top of the estimate. Enforce a 512 MiB reserve.
+    estimate=$(awk '$1=="Vulkan0"{print $2+$3+$4}' fit.log); test -n "$estimate"
+    test "$mode" != plan || exit 0
+    if test $((estimate+${EXTRA_MIB:?measured non-planner allowance}+512)) -gt $(( $(cat /sys/class/drm/card1/device/mem_info_vram_total)/1048576 )); then echo 'Skip: projected board headroom below 512 MiB'; exit 0; fi
+fi
+test -z "$(ss -H -ltn "sport = :$port")"; srv=; sampler=
+cleanup(){ rc=$?; trap - EXIT; if test -n "$sampler"; then kill "$sampler" 2>/dev/null || :; wait "$sampler" || :; fi; if test -n "$srv"; then kill "$srv" 2>/dev/null || :; wait "$srv" || :; fi; s6 live start -t 120000 llama-srv; curl --noproxy '*' -fsS --max-time 10 "$u/health"; for i in $(seq 1 90); do if idle; then echo 'Restored sparse Qwen'; exit "$rc"; fi; sleep 1; done; exit 1; }; trap cleanup EXIT; trap 'exit 1' HUP TERM INT
+s6 live stop -t 60000 llama-srv; for i in $(seq 1 40); do pgrep -u llama-svc -x llama-server >/dev/null || break; sleep 1; done; if pgrep -u llama-svc -x llama-server >/dev/null; then exit 1; fi
+if test "$mode" = profile; then cd /; s6-setuidgid llama-svc env LD_LIBRARY_PATH="$lib" GGML_VK_TRY_SPARSE_PREFILL=1 N_PROMPT="${N_PROMPT:?}" XDG_CACHE_HOME=/var/cache/llama HOME=/var/lib/llama/home sh "$PROFILE"; exit; fi
+if test "$mode" = decode; then
+    # Bound draft memory. This arm measures generation at short context, not 172k prefill.
+    set -- --device Vulkan0 -m "$model" -c 8192 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -ot per_layer_token_embd=CPU -t 6 -tb 6 -b 512 -ub 512
+    case ${MTP:-0} in 0) :;; 1) set -- "$@" --spec-type draft-mtp --spec-draft-n-max 1 --spec-draft-type-k q8_0 --spec-draft-type-v q8_0;; *) exit 2;; esac
+fi
+worker_lib=$lib
+if test "$mode" = decode && test -n "${GRAPH_LIB:-}"; then
+    test -r "$GRAPH_LIB/libllama.so.1"; worker_lib=$GRAPH_LIB:$lib
+fi
+cd /; s6-setuidgid llama-svc env -i HOME=/var/lib/llama/home XDG_CACHE_HOME=/var/cache/llama PATH=/usr/local/bin:/usr/bin LD_LIBRARY_PATH="$worker_lib" GGML_VK_TRY_SPARSE_PREFILL=1 /usr/local/bin/llama-server "$@" --alias "$m" --host 127.0.0.1 --port "$port" --no-webui --metrics -np 1 --fit off --load-mode mmap --lazy-mode on --cache-ram "${CACHE_MIB:-5120}" --slot-prompt-similarity "${SIM:-0.90}" --ctx-checkpoints "${CHECKPOINTS:-32}" --checkpoint-min-step "${SPACING:-8192}" >"$d/server.log" 2>&1 9>&- & srv=$!; cd "$d"
+i=0; until curl -fs --max-time 2 "$ep/health" >/dev/null; do i=$((i+1)); kill -0 "$srv" && test "$i" -le 90 || { tail -12 server.log; exit 1; }; sleep 1; done; grep -Fq "$lib/libggml-vulkan.so.1" /proc/$srv/maps
+if test "$mode" = decode && test -n "${GRAPH_LIB:-}"; then grep -Fq "$GRAPH_LIB/libllama.so.1" /proc/$srv/maps; fi
+(while :; do printf '%s %s\n' "$(cat /sys/class/drm/card1/device/mem_info_vram_used)" "$(awk '$1=="MemAvailable:"{print $2}' /proc/meminfo)"; sleep 1; done) >resources 9>&- & sampler=$!
+if test "$mode" = cache; then LLAMA_URL="$ep" timeout -k 5 240 perl "$CLIENT" >cache.jsonl; tail -3 cache.jsonl
+elif test "$mode" = decode; then LLAMA_URL="$ep" timeout -k 5 90 perl "$CLIENT" >decode.jsonl; cat decode.jsonl
+else
+    curl -fsS --noproxy '*' --max-time 250 -H 'Content-Type: application/json' --data-binary "@$REQUEST" -w '%{time_total}\n' -o response.json "$ep/v1/chat/completions" >wall
+    perl -MJSON::PP -0777 -ne '$j=decode_json($_);$v=$j->{timings};$c=$j->{choices}[0];print encode_json({answer=>$c->{message}{content},timings=>$v}),"\n";die unless $v->{cache_n}==0 && $v->{prompt_n}==$ENV{TOKENS} && lc($c->{message}{content}) eq $ENV{WORD} && $c->{finish_reason} eq "stop"' response.json
+fi
+awk 'NR==1||$1>hi{hi=$1}NR==1||$2<lo{lo=$2}END{print "max board bytes / min available KiB",hi,lo}' resources

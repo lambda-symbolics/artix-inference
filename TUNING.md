@@ -31,3 +31,22 @@ We sent A twenty follow-ups, started B with the same system and tools header, th
 | 0.50 | 64 / 2048 | 6144 MiB | 25,463 | 24,942 | 7,754 |
 
 A's return prefill was 0.19s at 0.90 and 16.57s at 0.50. The similarity threshold selects the live slot. It is not a minimum overlap for restoring from the RAM cache. With one slot, [the scheduler](https://github.com/ggml-org/llama.cpp/blob/1579b02545274244eb159d204218d8dfab37baf0/tools/server/server-slot-sched.cpp#L399-L439) can skip saving an outgoing chat if the overlap looks high enough. Lowering the threshold made alternating chats worse here. The third arm changed three settings together; it does not isolate a checkpoint or RAM effect. Keep 0.90 for this workload. See the [complete token counts and timings](results/cache-and-batch.json) and [20-turn client](bench/checkpoint-chats.pl).
+
+## GPU profile at depth
+
+We timed GPU operation groups during separate 32,768- and 131,072-token prefills on the deployed sparse backend. At 128k, `MUL_MAT` accounted for 30.16% of summed GPU times, routed expert `MUL_MAT_ID` 21.01%, `FLASH_ATTN_EXT` 17.13% and `LIGHTNING_INDEXER` 11.61%. At 32k the corresponding shares were 29.53%, 21.48%, 26.58% and 3.01%. The indexer selects attention positions; the sparse dispatch does not remove that work. These are shares of instrumented operation groups, not shares of server wall time. See the [32k](results/sparse-32k-gpu-us.tsv) and [128k](results/sparse-128k-gpu-us.tsv) logs in microseconds.
+
+## Reproduce a tuning arm
+
+Use the root-owned scripts from this checkout on the Artix machine with the deployed sparse router already running. Reserve both users' slot for the full sequence. `bench/tune-sparse.sh` takes the nonblocking GPU lock, checks the model-scoped counters and restores the supervised service after each worker trial. The local profile script must be readable by `llama-svc`. For `prefill`, first generate the two ledgers with `sh bench/long-chats.sh --prepare` on the client and copy `B.json` to the host.
+
+```sh
+export LLAMA_URL=http://192.0.2.1:8080  # substitute the router's WireGuard origin
+MODE=cache CLIENT="$PWD/bench/checkpoint-chats.pl" SIM=0.90 sh bench/tune-sparse.sh
+MODE=prefill REQUEST=/absolute/path/to/B.json WORD=bluejay TOKENS=78189 \
+  BATCH=1024 UB=768 TB=6 EXTRA_MIB=640 sh bench/tune-sparse.sh
+MODE=plan BATCH=2048 UB=1024 sh bench/tune-sparse.sh
+MODE=profile PROFILE="$PWD/bench/profile-vulkan-prefill.sh" N_PROMPT=131072 sh bench/tune-sparse.sh
+```
+
+`EXTRA_MIB` is the allowance for board memory missing from the fit estimate. Measure it on your card. The planner ignores other graphics users. The timing runs used the desktop's normal clocks, without changing the power cap.
