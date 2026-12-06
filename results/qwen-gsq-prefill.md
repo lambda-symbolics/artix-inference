@@ -28,6 +28,15 @@ The first full replay passed retrieval, count and the ticket round trip in 98.70
 
 The full replay with dispatch tracing took **98.432 s** of cold prefill for 172,016 uncached tokens and 98.640 s for the request. I counted 2,620 compact dispatches across the replay. Of those, 2,580 used 896 queries and 30 ran at depths of at least 170,000 cache cells. All used F16 staging. The A/B/A/B retrievals were exact, both returns needed 23 new tokens, and the count and ticket passed. Minimum free VRAM was 1,658 MiB and minimum MemAvailable was 4.76 GiB. This run used less VRAM than the isolated production build, which had 1,065 MiB free. The measured cold times differed by 0.033 s. I restored production and did not deploy the prototype.
 
+I repeated the replay with compact attention disabled in the same build. Both runs passed exact retrieval, count and the ticket round trip. Both returns needed 23 new tokens in each run. I verified the same engine and cache libraries in both arms. The disabled arm produced no compact dispatches.
+
+| Compact attention | Cold prefill | Cold request | Minimum free VRAM | Minimum MemAvailable |
+| --- | ---: | ---: | ---: | ---: |
+| On | 98.432 s | 98.640 s | 1,658 MiB | 4.76 GiB |
+| Off | 98.603 s | 98.822 s | 1,296 MiB | 4.79 GiB |
+
+I measured 362 MiB more free VRAM in the compact arm. The difference in cold prefill was 0.171 s in one pair. This does not establish a speedup. At 896 / 896, the same-build fit estimate was 14,642 MiB with the compact path disabled and 14,639 MiB with it enabled. The estimate and the sampled peak answer different questions. Neither establishes that 960 / 960 meets the 512 MiB floor.
+
 ## Profile the current GSQ-RCO prefill
 
 I profiled the same 172,016-token cold request on the pinned production engine and cache, at 896 / 896 with six batch threads. The request returned the exact retrieval answer. The concurrent Vulkan logger recorded 314,836 timed operation groups and 101.369 s of summed GPU group time. The instrumented prefill took 105.833 s. Use the uninstrumented runs above to compare speed.

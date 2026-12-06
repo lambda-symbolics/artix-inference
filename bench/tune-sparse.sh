@@ -10,15 +10,20 @@ model=${MODEL:-/var/lib/llama/models/Qwen4-35B-A3B-AD-IQ2_XS/Qwen4-35B-A3B-AD-IQ
 port=18741; ep=http://127.0.0.1:$port; mode=${MODE:?}; ub=${UB:-512}; batch=${BATCH:-512}; tb=${TB:-6}
 d=$(mktemp -d "$b/tune-sparse-XXXXXXXX"); cd "$d"; echo "$d ($mode, batch=$batch/$ub, threads-batch=$tb)"
 exec 9>"$b/gpu.lock"; flock -n 9
+verify_graph=${VERIFY_GRAPH_LIB:-0}
+case $verify_graph in 0|1) ;; *) exit 2 ;; esac
 case ${COMPACT_QSA:-0} in
     0) unset LLAMA_TRY_COMPACT_QSA ;;
     1)
         case $mode in full|plan|trace) ;; *) exit 2 ;; esac
-        s6-setuidgid llama-svc test -r "$lib/libllama.so.1" 9>&-
+        verify_graph=1
         export LLAMA_TRY_COMPACT_QSA=1
         ;;
     *) exit 2 ;;
 esac
+if test "$verify_graph" = 1; then
+    s6-setuidgid llama-svc test -r "$lib/libllama.so.1" 9>&-
+fi
 case ${TRACE_COMPACT_QSA:-0} in 0|1) ;; *) exit 2 ;; esac
 case ${PREFILL_GPU_PROFILE:-0} in
     0) profile_env= ;;
@@ -99,7 +104,7 @@ cd /; s6-setuidgid llama-svc env -i MESA_VK_DEVICE_SELECT="$MESA_VK_DEVICE_SELEC
 i=0; until curl -fs --max-time 2 "$ep/health" >/dev/null; do i=$((i+1)); kill -0 "$srv" && test "$i" -le 90 || { tail -12 server.log; exit 1; }; sleep 1; done
 vk=$(realpath "$lib/libggml-vulkan.so.1")
 awk -v path="$vk" '$NF==path{found=1} END{exit !found}' "/proc/$srv/maps"
-if test "${COMPACT_QSA:-0}" = 1; then
+if test "$verify_graph" = 1; then
     graph=$(realpath "$lib/libllama.so.1")
     awk -v path="$graph" '$NF==path{found=1} END{exit !found}' "/proc/$srv/maps"
 fi
