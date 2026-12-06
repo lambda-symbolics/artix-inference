@@ -36,6 +36,8 @@ A [32 by 16 tile for routed IQ2 projections](https://github.com/lambda-symbolics
 
 We then [limited the override to the gate and up projection shape](https://github.com/lambda-symbolics/llama.cpp/tree/gfx1101-mmid-bn16-scoped). Both arms passed six comparisons against CPU. The smaller tile cut isolated projection time by 20% for IQ2_XS and 8% for IQ2_S. In four fresh 78,189-token prefills, the mean was 47.22s with the original tile and 47.36s with the smaller one. We kept the original tile. See [the timings](results/expert-bn16-scoped.json).
 
+We also timed a single stacked projection against two projections. Both graphs included SwiGLU in each run, and all four comparisons against CPU passed. Packing reduced the average time by 1.0% for IQ2_XS and 0.4% for IQ2_S in this isolated test. We did not repack the model. See [the timings](results/expert-gate-up-pair.json).
+
 ## Dense Q6 trial
 
 We tried [reusing activation fragments across rows](https://github.com/lambda-symbolics/llama.cpp/tree/gfx1101-q6-cm1-reuse-b) in the dense Q6_K integer cooperative matrix shader. Both arms passed three comparisons against CPU, and the dispatch trace showed the intended path with native 16×16×16 matrices. For the larger projection (12,288 × 512 × 2,048), the two control measurements bracketed the two reuse measurements. For the other projection (2,048 × 512 × 4,096), the graph took 405.6–405.7 µs without reuse and 403.8–403.9 µs with reuse. That is less than 0.5%, including activation conversion. We kept the deployed shader and did not time a full prompt with this variant. See [the four runs per shape](results/dense-q6-cm1.json).

@@ -1,0 +1,19 @@
+{
+  "fixture": "ce42f14",
+  "device": "RX 7800 XT",
+  "separate_output_rows": 512,
+  "stacked_output_rows": 1024,
+  "tokens": 512,
+  "input_dim": 2048,
+  "experts": 256,
+  "selected_experts": 8,
+  "activation": "SwiGLU",
+  "scoped_bn16": false,
+  "cpu_reference_cases_passed": 4,
+  "whole_graph_us": {
+    "iq2_xs_separate": [2905.86, 2915.50],
+    "iq2_xs_stacked": [2878.62, 2886.49],
+    "iq2_s_separate": [2955.66, 2955.06],
+    "iq2_s_stacked": [2937.71, 2948.23]
+  }
+}
