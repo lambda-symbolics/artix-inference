@@ -136,3 +136,9 @@ I compared [three integer cooperative matrix tiles](https://github.com/lambda-sy
 | 512 × 512 × 2,048 | 72.54 µs | 69.47 µs | 95.79 µs |
 
 I kept the 64 × 128 tile for both. The smaller projection saved about 3 µs per call with 64 × 64. I did not measure that tile on a full prompt. See [the six timing runs](results/vulkan-q6-prefill-tiles.json).
+
+## Compare direct stores for routed IQ2
+
+I tested [an opt-in RDNA3 patch](https://github.com/lambda-symbolics/llama.cpp/commit/389400b31c073f2b748e4dd8cbebd7eb89db82c9) that writes the routed IQ2 accumulator lanes to their output rows without staging the tile in shared memory. Both paths passed ten CPU comparisons per arm. I verified the direct and staged pipelines on the 512-token IQ2_XS and IQ2_S shapes.
+
+Direct stores reduced the time of each isolated projection by less than 1%. All four mean gate/up graph timings were within 0.2% of the staged path. I kept the staged path in production and skipped the full-prompt trial. See [the four timing runs](results/iq2-direct-store.json).

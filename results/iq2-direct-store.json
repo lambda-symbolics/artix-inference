@@ -1,0 +1,24 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "backend": "Vulkan RADV",
+  "base_commit": "2d4b4f7",
+  "experiment_commit": "389400b31c073f2b748e4dd8cbebd7eb89db82c9",
+  "timing_arms": ["staged", "direct", "direct", "staged"],
+  "gate_up_shape": {"m": 512, "n": 512, "k": 2048, "experts": 256, "selected_experts": 8},
+  "tile": [64, 64],
+  "accumulator": "f16",
+  "validated_spirv_modules": 599,
+  "changed_spirv_modules": 8,
+  "cpu_checks_passed_per_arm": {"single": 2, "ragged": 4, "paired": 4},
+  "us_per_run": {
+    "single_iq2_xs": [1036.27, 1029.13, 1029.14, 1039.06],
+    "single_iq2_s": [1196.64, 1192.37, 1186.53, 1198.91],
+    "paired_iq2_xs_separate": [2836.30, 2836.64, 2830.77, 2837.71],
+    "paired_iq2_xs_packed": [2829.03, 2827.42, 2812.53, 2814.34],
+    "paired_iq2_s_separate": [2920.06, 2923.73, 2913.84, 2916.46],
+    "paired_iq2_s_packed": [2894.68, 2899.10, 2898.77, 2906.46]
+  },
+  "restored_worker_and_both_libraries_verified": true,
+  "model_trial_run": false,
+  "deployed": false
+}
