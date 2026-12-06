@@ -94,6 +94,8 @@ case ${QWEN_EXPERT_BN16:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_QWEN_IQ2_MMID
 case ${TRACE_QWEN_MMID:-0} in 0) :;; 1) extra="$extra GGML_VK_TRACE_QWEN_MMID=1";; *) exit 2;; esac
 case ${TRACE_DENSE_K:-0} in 0) :;; 1) extra="$extra GGML_VK_TRACE_DENSE_K=1";; *) exit 2;; esac
 case ${TRY_DENSE_K_F16:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_DENSE_K_F16=1";; *) exit 2;; esac
+case ${HC_UP_F16:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_HC_UP_F16=1";; *) exit 2;; esac
+case ${TRACE_HC_UP:-0} in 0) :;; 1) extra="$extra GGML_VK_TRACE_HC_UP=1";; *) exit 2;; esac
 if test -n "${CACHE_LIB:-}"; then
     test -r "$CACHE_LIB/libllama-server-impl.so"; worker_lib=$CACHE_LIB:$worker_lib
     case ${RESERVE_MIB:?} in ''|*[!0-9]*) exit 2;; esac; test "$RESERVE_MIB" -gt 0
