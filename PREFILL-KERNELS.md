@@ -109,3 +109,15 @@ After prefilling 172,016 tokens, I timed four runs of 128 single-token steps in 
 I replayed both alternating chats in a 176,128-token service slot. Cold prefill for 172,016 tokens took 111.079s with BT8 and 110.892s with BT1. Each return used 23 new tokens. All retrievals, the count and the tool round trip passed. Both arms generated 371 tokens for the count. Decode rose from 70.86 to 76.77 tokens/s. HTTP times varied across the two runs, so this pair does not establish a gain in return latency. The lowest sampled headroom with BT1 was about 1,353 MiB of free VRAM and 5,020 MiB of available RAM. See [the timings](results/vulkan-indexer-bt1.json).
 
 I deployed `2d4b4f7` as `router-lru-indexer-bt1-176128`. I checked both 176,128-token aliases, the two mapped libraries, the tool round trip and the WireGuard listener. The cache and prefill settings are the same as in the dense FP16 profile. To roll back, activate `router-lru-dense-f16-176128`.
+
+## Compare Q6_K decode vector routes
+
+I used [three single-token fixtures](https://github.com/lambda-symbolics/llama.cpp/commit/55f64fe) to compare the default F32 activation path against the Q8_1 activation path. Both passed all three CPU comparisons. The graph timings include activation conversion and exclude dispatch tracing.
+
+| Projection (M × N × K) | F32 activation | Q8_1 activation |
+| --- | ---: | ---: |
+| 12,288 × 1 × 2,048 | 19.84 µs | 20.77 µs |
+| 2,048 × 1 × 4,096 | 7.95 µs | 7.48 µs |
+| 12,287 × 1 × 2,048 | 20.17 µs | 20.70 µs |
+
+The larger projection lost time. The smaller projection saved about 0.47 µs per call, or about 0.019 ms per token at 40 calls. I kept the F32 path for both. See [the four timing runs](results/vulkan-q6-decode-route.json).

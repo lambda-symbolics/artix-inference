@@ -1,0 +1,15 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "backend": "Vulkan RADV",
+  "base": "2d4b4f7",
+  "diagnostic": "55f64fe",
+  "library_sha256": "d17ec36de2858d19329776121d8eda68b8cf300392c0f8f46d6c63cea7a04fd7",
+  "cpu_reference_cases_per_route": 3,
+  "order": ["f32", "q8_1", "q8_1", "f32"],
+  "graph_timings_including_conversion": [
+    {"m": 12288, "n": 1, "k": 2048, "us_per_run": [19.60, 20.76, 20.78, 20.07]},
+    {"m": 2048, "n": 1, "k": 4096, "us_per_run": [7.94, 7.49, 7.47, 7.95]},
+    {"m": 12287, "n": 1, "k": 2048, "us_per_run": [20.07, 20.67, 20.72, 20.26]}
+  ],
+  "deployed": false
+}
