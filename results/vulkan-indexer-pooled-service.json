@@ -1,0 +1,36 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "vulkan_commit_both_arms": "72017a5",
+  "cache_commit_both_arms": "692c855",
+  "replay_commit": "e2b86f4",
+  "context": 176128,
+  "slots": 1,
+  "order": ["staged F32", "direct Q8_0"],
+  "tokens_and_wall_s": [
+    {"turn": "A1", "new": 172016, "cached": 0, "completion": 22, "wall_s": [111.080360, 111.371028]},
+    {"turn": "B1", "new": 78176, "cached": 13, "completion": 12, "wall_s": [48.432495, 48.780966]},
+    {"turn": "A2", "new": 23, "cached": 172037, "completion": 30, "wall_s": [2.524953, 1.940276]},
+    {"turn": "B2", "new": 23, "cached": 78200, "completion": 18, "wall_s": [1.720503, 1.313289]},
+    {"turn": "A-count", "new": 34, "cached": 172089, "completion": 371, "wall_s": [5.997428, 5.412120]}
+  ],
+  "cold_prefill_s": [110.738640, 111.039521],
+  "cold_wall_change_percent": 0.262,
+  "count_tokens_per_second": [76.926419, 81.447530],
+  "count_gain_percent": 5.877,
+  "decode_pipelines": ["lightning_indexer_bt1_f32", "lightning_indexer_bt1_pooled_q8_0"],
+  "pooled_keys": 43008,
+  "allocator_guard_triggered": [false, false],
+  "peak_board_vram_bytes": [15723433984, 15666810880],
+  "minimum_mem_available_kib": [5139540, 5100836],
+  "exact_answers_and_ticket": [true, true],
+  "restored_bt1_worker_and_both_libraries": [true, true],
+  "rollout": {
+    "active_preset": "router-lru-indexer-pooled-176128",
+    "rollback_preset": "router-lru-indexer-bt1-176128",
+    "vulkan_sha256": "26f16377e547856c6135332d1d4fa7f7620b2ca0b25588d216b418edf5894169",
+    "cache_sha256": "621f74a1018c54c5c1c7eac59e2bde7ae540641c5c2de3bc59ddc84f359515a1",
+    "alias_switch_context_and_worker_libraries_verified": true,
+    "sandboxed_ticket_verified": true,
+    "wireguard_only_external_listener_verified": true
+  }
+}

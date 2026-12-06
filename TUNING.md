@@ -48,6 +48,12 @@ We repeated the 131,072-token profile with early QSA and BT32 (`d4e7672`). The s
 
 I profiled the deployed `2d4b4f7` build at the same prompt length. Dense matrix multiplication accounted for 27.95s of summed GPU time, routed expert multiplication for 19.70s, and attention for 13.18s. The largest dense projection still took 7.71s. The Q6_K (512 × 512 × 2,048) projection also appears in several groups with routed output projections. See [the group timings](results/vulkan-prefill-bt1-profile.json).
 
+## Pooled Q8 indexer
+
+At 172,016 tokens, I measured 76.93 tokens/s with staged FP32 keys and 81.45 tokens/s with direct Q8 keys. The timed count produced 371 tokens in both arms. The cold request took 111.08s and 111.37s respectively. Both alternating returns used 23 new tokens. All five answers and the sandboxed ticket matched in both arms. See the [service replay](results/vulkan-indexer-pooled-service.json) and the [offline decode comparison](results/vulkan-indexer-pooled-graph.json).
+
+The `router-lru-indexer-pooled-176128` preset uses Vulkan `72017a5` and cache library `692c855`. The `router-lru-indexer-bt1-176128` preset is the rollback. I checked both one-slot aliases at 176,128 tokens, the sandboxed ticket and the WireGuard listener after rollout.
+
 ## Reproduce a tuning arm
 
 Use the root-owned scripts from this checkout on the Artix machine with the deployed sparse router already running. Reserve both users' slot for the full sequence. `bench/tune-sparse.sh` takes the nonblocking GPU lock, checks the model-scoped counters and restores the supervised service after each worker trial. The local profile script must be readable by `llama-svc`. For `prefill`, first generate the two ledgers with `sh bench/long-chats.sh --prepare` on the client and copy `B.json` to the host.
