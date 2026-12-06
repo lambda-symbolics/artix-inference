@@ -142,3 +142,7 @@ I kept the 64 × 128 tile for both. The smaller projection saved about 3 µs per
 I tested [an opt-in RDNA3 patch](https://github.com/lambda-symbolics/llama.cpp/commit/389400b31c073f2b748e4dd8cbebd7eb89db82c9) that writes the routed IQ2 accumulator lanes to their output rows without staging the tile in shared memory. Both paths passed ten CPU comparisons per arm. I verified the direct and staged pipelines on the 512-token IQ2_XS and IQ2_S shapes.
 
 Direct stores reduced the time of each isolated projection by less than 1%. All four mean gate/up graph timings were within 0.2% of the staged path. I kept the staged path in production and skipped the full-prompt trial. See [the four timing runs](results/iq2-direct-store.json).
+
+## Score pooled keys directly from the Q8_0 cache
+
+At 43,008 pooled keys, the [standalone fixture](https://github.com/lambda-symbolics/llama.cpp/commit/108f91c908fa22c75bfa8dfc79e37d495a6d7629) took a median of 314.24 µs for the F32 gather and BT1 scorer. The direct Q8_0 scorer took 149.68 µs. Both paths produced bitwise identical scores in all five cases, including shuffled cells and padded strides. See [the fixture results](results/vulkan-indexer-pooled-rows.json). These are GPU timings for one layer and one query. They do not measure throughput in the model.

@@ -1,0 +1,23 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "backend": "Vulkan RADV",
+  "base_commit": "2d4b4f7",
+  "fixture_commit": "108f91c908fa22c75bfa8dfc79e37d495a6d7629",
+  "query_tokens": 1,
+  "heads": 4,
+  "head_width": 128,
+  "cache_type": "q8_0",
+  "oracle": [
+    {"keys": 63, "stride_bytes": 306, "cpu_nmse": 5.31e-8},
+    {"keys": 64, "stride_bytes": 306, "cpu_nmse": 1.03e-7},
+    {"keys": 65, "stride_bytes": 306, "cpu_nmse": 9.61e-8},
+    {"keys": 43009, "stride_bytes": 306, "cpu_nmse": 9.42e-8},
+    {"keys": 43008, "stride_bytes": 272, "cpu_nmse": 8.78e-8}
+  ],
+  "gpu_scores_bitwise_equal": true,
+  "output_guards_passed": true,
+  "timing": {"keys": 43008, "stride_bytes": 272, "samples_per_path": 31,
+    "gather_and_bt1_median_us": 314.240, "direct_bt1_median_us": 149.680},
+  "restored_worker_and_both_libraries_verified": true,
+  "deployed": false
+}
