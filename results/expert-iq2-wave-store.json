@@ -1,0 +1,23 @@
+{
+  "shader_commit": "36c4271deef8c3f6cc2d2f1f7c9085af3d3341e7",
+  "gpu": "Radeon RX 7800 XT",
+  "spirv_modules_validated": 599,
+  "spirv_modules_changed": 8,
+  "deployed": false,
+  "whole_model_tested": false,
+  "reference_cases_per_arm": {"single": 2, "ragged": 4, "paired": 4},
+  "matched_dispatch": {"family": "subgroup_cm1", "activation": "f32", "accumulation": "f16", "tile": [64, 64], "row_map_words": 21055},
+  "shape": {"m": 512, "n": 512, "k": 2048, "experts": 256, "selected": 8, "broadcast_b": true},
+  "order": ["control", "candidate", "candidate", "control"],
+  "single_projection_us": {
+    "iq2_xs": [1175.63, 1175.69, 1175.04, 1176.24],
+    "iq2_s": [1284.16, 1284.87, 1283.58, 1284.68]
+  },
+  "paired_projection_us": {
+    "iq2_xs_separate": [2908.73, 2892.38, 2909.42, 2916.26],
+    "iq2_xs_stacked": [2885.86, 2869.12, 2883.42, 2889.03],
+    "iq2_s_separate": [2953.97, 2960.45, 2957.22, 2960.13],
+    "iq2_s_stacked": [2939.05, 2930.26, 2940.32, 2948.52]
+  },
+  "supervised_qwen_restored": true
+}
