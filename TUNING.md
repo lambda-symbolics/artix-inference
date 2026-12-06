@@ -67,6 +67,7 @@ At 172,016 tokens, I profiled Vulkan operations separately. The BF16 512×1×2,0
 The [four-head shader](https://github.com/lambda-symbolics/llama.cpp/commit/1e14e03) loads each staged key vector once for all four heads. The standalone median at 43,008 pooled keys fell from 154.54 to 95.38 µs. The scheduler fixture produced bitwise identical scores and top keys on the pooled and fallback paths.
 
 After an untimed prefill of 172,016 tokens, the control averaged 79.80 tokens/s and the candidate averaged 79.41 tokens/s over 128 decode steps. Both control runs were faster than both candidate runs. I kept `72017a5` in service. See the [standalone and full-depth timings](results/vulkan-indexer-head-reuse.json).
+
 ## Reproduce a tuning arm
 
 Use the root-owned scripts from this checkout on the Artix machine with the deployed sparse router already running. Reserve both users' slot for the full sequence. `bench/tune-sparse.sh` takes the nonblocking GPU lock, checks the model-scoped counters and restores the supervised service after each worker trial. The local profile script must be readable by `llama-svc`. For `prefill`, first generate the two ledgers with `sh bench/long-chats.sh --prepare` on the client and copy `B.json` to the host.
