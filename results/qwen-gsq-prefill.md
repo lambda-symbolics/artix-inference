@@ -131,3 +131,14 @@ I used the same Vulkan library and varied `POOL_TOPK_RADIX` at 896 / 896. I veri
 Radix reduced cold prefill by 2.281 s in the first pair and 2.413 s in the reverse pair. The mean fell from 98.472 s to 96.125 s, a reduction of 2.347 s (2.38%). Minimum free VRAM was 32 MiB lower with radix in the first pair and 63 MiB lower in the reverse pair.
 
 I recovered the second radix run from the trial files after the controller job was canceled. I ran the missing tournament arm later, using the same build and settings. All four runs processed 172,016 uncached tokens and passed the exact retrievals. Both returns needed 23 new tokens in all four runs. The count from 1 to 80 and the ticket round trip passed. I verified the restored production worker after all four runs.
+
+## Combine radix selection and F16 hyper-connection up
+
+I tested both overrides in the [same Vulkan build](https://github.com/lambda-symbolics/llama.cpp/commit/c4e00d0917dc7b3cd79e81dd3f39d7b502388a64) at 896 / 896. I set `POOL_TOPK_RADIX=0 HC_UP_F16=0` for the control and `POOL_TOPK_RADIX=1 HC_UP_F16=1` for the candidate. I kept compact attention disabled. A separate smoke run showed `topk_radix_f32` and the F16 route for `hc_gate`. I timed the two full replays without tracing.
+
+| Order | Overrides | Cold prefill | Cold request | Minimum free VRAM | Minimum MemAvailable |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Both disabled | 98.461 s | 98.667 s | 1,353 MiB | 4.79 GiB |
+| 2 | Both enabled | 94.838 s | 95.034 s | 1,047 MiB | 4.81 GiB |
+
+I measured a reduction of 3.623 s (3.68%) in this pair. Both runs processed 172,016 uncached tokens and passed the exact retrievals. Both returns needed 23 new tokens in each run. The count from 1 to 80 and the ticket round trip passed. I verified the restored production worker after both runs. The combined run was 4.838 s above the 90 s target.
