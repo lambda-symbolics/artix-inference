@@ -126,7 +126,8 @@ I used the same Vulkan library and varied `POOL_TOPK_RADIX` at 896 / 896. I veri
 | 1 | Tournament | 98.422 s | 98.612 s | 1,089 MiB | 4.78 GiB |
 | 2 | Radix | 96.141 s | 96.360 s | 1,058 MiB | 4.82 GiB |
 | 3 | Radix | 96.108 s | 96.328 s | 1,058 MiB | 4.87 GiB |
+| 4 | Tournament | 98.521 s | 98.738 s | 1,121 MiB | 4.81 GiB |
 
-I measured 2.281 s less cold prefill (2.3%) with radix in the first pair. Minimum free VRAM was 32 MiB lower with radix in this pair. Both arms processed 172,016 uncached tokens and passed the exact retrievals. Both returns needed 23 new tokens. The count from 1 to 80 and the ticket round trip passed. I verified the restored production worker after both runs.
+Radix reduced cold prefill by 2.281 s in the first pair and 2.413 s in the reverse pair. The mean fell from 98.472 s to 96.125 s, a reduction of 2.347 s (2.38%). Minimum free VRAM was 32 MiB lower with radix in the first pair and 63 MiB lower in the reverse pair.
 
-I recovered the second radix run from the trial files after the controller job was canceled. The run passed the same token, retrieval, count, ticket and memory checks. I verified the restored production worker. The second tournament run had not started, so the table does not give an order-balanced comparison.
+I recovered the second radix run from the trial files after the controller job was canceled. I ran the missing tournament arm later, using the same build and settings. All four runs processed 172,016 uncached tokens and passed the exact retrievals. Both returns needed 23 new tokens in all four runs. The count from 1 to 80 and the ticket round trip passed. I verified the restored production worker after all four runs.
