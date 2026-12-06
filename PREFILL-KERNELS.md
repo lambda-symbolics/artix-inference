@@ -77,3 +77,13 @@ The [shader patch](https://github.com/lambda-symbolics/llama.cpp/commit/712bcab)
 Four fresh prefills at 78,189 uncached tokens took 47.241s and 47.272s on the control, and 46.045s and 46.031s on the candidate. The mean fell by 2.6%. See [the timings](results/expert-iq2-active-fragments.json).
 
 At 172,016 uncached tokens the same change reduced cold prefill from 115.580s to 112.667s. Both arms passed the alternating retrievals, the count and the ticket round trip. Both chats needed 23 new tokens on their second turn. The count still decoded at about 70 tokens/s. We installed `712bcab` after checking both 176,128-token aliases. The prior LRU profile is available for rollback.
+
+## Test shared K/V rows across adjacent queries
+
+The [query-tile fixture](https://github.com/lambda-symbolics/llama.cpp/commit/48d854e) gives eight or sixteen adjacent queries one sorted union of selected cells. Each query keeps a mask over its own cells. The unions approximate the measured overlap. All eight cases passed the CPU and GPU comparisons. At 131,072 tokens, the eight-query graph took 7.63ms against 6.60ms on the control. The sixteen-query graph took 10.95ms against 6.50ms. Only the eight-query case at 16,384 tokens was faster. These times exclude construction of the unions. We did not deploy this path. See [the eight cases](results/qsa-query-tiles.json).
+
+## Compare FP16, INT8 and HIP on dense projections
+
+All twelve CPU comparisons passed in the [exact-shape fixture](https://github.com/lambda-symbolics/llama.cpp/commit/ab97aed). On Vulkan, FP16 reduced the Q5_K 8192×512×256 graph from about 150µs to 84µs. HIP took about 80µs for that shape. FP16 also reduced the Q6_K 2048×512×4096 graph from 399µs to 358µs, with three K splits instead of one. INT8 was faster than HIP on both Q6 shapes and on the 260-row Q5 projection.
+
+Setting `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT` left the largest Q6 projection on the same integer cooperative matrix pipeline. The comparison patch disables activation quantization directly for dense Q5_K and Q6_K. These are isolated graph timings, not full-model results. See [the timings](results/dense-cm1-comparison.json).

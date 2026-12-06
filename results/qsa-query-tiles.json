@@ -1,0 +1,23 @@
+{
+  "fixture_commit": "48d854e",
+  "vulkan_commit": "d4e7672",
+  "device": "RX 7800 XT (RADV NAVI32)",
+  "query_count": 512,
+  "head_width": 256,
+  "kv_type": "q8_0",
+  "samples_per_path": 21,
+  "union_construction_timed": false,
+  "samples": [
+    {"depth": 16384, "tile": 8, "union_columns": 3598, "selections_per_cell": 4.560, "control_ms": 4.7669, "tiled_ms": 4.0841},
+    {"depth": 32768, "tile": 8, "union_columns": 4718, "selections_per_cell": 3.478, "control_ms": 4.9685, "tiled_ms": 5.1535},
+    {"depth": 77824, "tile": 8, "union_columns": 6762, "selections_per_cell": 2.427, "control_ms": 5.8417, "tiled_ms": 7.7117},
+    {"depth": 131072, "tile": 8, "union_columns": 6594, "selections_per_cell": 2.488, "control_ms": 6.6045, "tiled_ms": 7.6293},
+    {"depth": 16384, "tile": 16, "union_columns": 4466, "selections_per_cell": 7.348, "control_ms": 4.5509, "tiled_ms": 4.8224},
+    {"depth": 32768, "tile": 16, "union_columns": 6146, "selections_per_cell": 5.339, "control_ms": 4.8178, "tiled_ms": 6.5332},
+    {"depth": 77824, "tile": 16, "union_columns": 9686, "selections_per_cell": 3.388, "control_ms": 5.7437, "tiled_ms": 10.7945},
+    {"depth": 131072, "tile": 16, "union_columns": 9626, "selections_per_cell": 3.409, "control_ms": 6.5043, "tiled_ms": 10.9501}
+  ],
+  "largest_gpu_absolute_difference": 0.000335693,
+  "largest_sampled_cpu_absolute_difference": 0.000230756,
+  "deployed": false
+}
