@@ -26,4 +26,21 @@ The ordered rows matched the CPU reference for all 48 queries at four cache dept
 
 The first full replay passed retrieval, count and the ticket round trip in 98.700 s of cold prefill. The server filtered Vulkan info messages at the default verbosity, so the log could not establish the dispatch route for that timing. After I sent the opt-in trace directly to stderr, a 13,526-token cold run showed 70 compact attention dispatches. Of those, 50 used 896 queries. The first dispatched at 9,216 cache cells, and all 70 used F16 staging.
 
-The full replay with dispatch tracing took **98.432 s** of cold prefill for 172,016 uncached tokens and 98.640 s for the request. I counted 2,620 compact dispatches across the replay. Of those, 2,580 used 896 queries and 30 ran at depths of at least 170,000 cache cells. All used F16 staging. The A/B/A/B retrievals were exact, both returns needed 23 new tokens, and the count and ticket passed. Minimum free VRAM was 1,658 MiB and minimum MemAvailable was 4.76 GiB. This run used less VRAM than the isolated production build, which had 1,065 MiB free, but the measured cold times differed by 0.033 s. I restored production and did not deploy the prototype.
+The full replay with dispatch tracing took **98.432 s** of cold prefill for 172,016 uncached tokens and 98.640 s for the request. I counted 2,620 compact dispatches across the replay. Of those, 2,580 used 896 queries and 30 ran at depths of at least 170,000 cache cells. All used F16 staging. The A/B/A/B retrievals were exact, both returns needed 23 new tokens, and the count and ticket passed. Minimum free VRAM was 1,658 MiB and minimum MemAvailable was 4.76 GiB. This run used less VRAM than the isolated production build, which had 1,065 MiB free. The measured cold times differed by 0.033 s. I restored production and did not deploy the prototype.
+
+## Profile the current GSQ-RCO prefill
+
+I profiled the same 172,016-token cold request on the pinned production engine and cache, at 896 / 896 with six batch threads. The request returned the exact retrieval answer. The concurrent Vulkan logger recorded 314,836 timed operation groups and 101.369 s of summed GPU group time. The instrumented prefill took 105.833 s. Use the uninstrumented runs above to compare speed.
+
+| First operation in the group | Summed GPU time | Share |
+| --- | ---: | ---: |
+| `MUL_MAT` | 30.144 s | 29.74% |
+| `MUL_MAT_ID` | 20.593 s | 20.32% |
+| `FLASH_ATTN_EXT` | 17.628 s | 17.39% |
+| `LIGHTNING_INDEXER` | 6.984 s | 6.89% |
+| `TOP_K` | 3.189 s | 3.15% |
+| `TOP_K_MASK` | 2.030 s | 2.00% |
+
+A group can include fused work. These shares do not attribute time to individual dispatches. The largest single label was `LIGHTNING_INDEXER`. The largest routed label was a pair of IQ2_XXS projections at 6.707 s. The largest dense label was the IQ4_XS 12,288 × 896 × 2,048 projection at 5.062 s. Dense and routed groups together account for half the summed time. Removing the mask alone cannot account for the 8.38 s still needed.
+
+To repeat the profile, use the same cold fixture with `MODE=prefill PREFILL_GPU_PROFILE=1` in [`tune-sparse.sh`](../bench/tune-sparse.sh). Run `LC_ALL=C awk -f bench/sum-vulkan-prefill.awk server.log | sort -nr` to sum microseconds and counts by group label. The raw log and reply are not needed to reproduce the table.

@@ -20,6 +20,14 @@ case ${COMPACT_QSA:-0} in
     *) exit 2 ;;
 esac
 case ${TRACE_COMPACT_QSA:-0} in 0|1) ;; *) exit 2 ;; esac
+case ${PREFILL_GPU_PROFILE:-0} in
+    0) profile_env= ;;
+    1)
+        test "$mode" = prefill
+        profile_env='GGML_VK_PERF_LOGGER=1 GGML_VK_PERF_LOGGER_CONCURRENT=1 GGML_VK_PERF_LOGGER_FREQUENCY=1000000'
+        ;;
+    *) exit 2 ;;
+esac
 s6-setuidgid llama-svc test -r "$lib/libggml-vulkan.so.1" 9>&-
 p=/etc/s6/config/llama-profiles
 known=
@@ -87,7 +95,7 @@ if test -n "${CACHE_LIB:-}"; then
     extra="$extra LLAMA_CACHE_RAM_RESERVE_MIB=$RESERVE_MIB"
 fi
 if test "$mode" = cache; then set -- "$@" -lv "${VERBOSITY:-3}"; fi
-cd /; s6-setuidgid llama-svc env -i MESA_VK_DEVICE_SELECT="$MESA_VK_DEVICE_SELECT" HOME=/var/lib/llama/home XDG_CACHE_HOME=/var/cache/llama PATH=/usr/local/bin:/usr/bin LD_LIBRARY_PATH="$worker_lib" GGML_VK_TRY_SPARSE_PREFILL=1 $extra /usr/local/bin/llama-server "$@" --alias "$m" --host 127.0.0.1 --port "$port" --no-webui --metrics -np 1 --fit off --load-mode mmap --lazy-mode on --cache-ram "${CACHE_MIB:-5120}" --slot-prompt-similarity "${SIM:-0.90}" --ctx-checkpoints "${CHECKPOINTS:-32}" --checkpoint-min-step "${SPACING:-8192}" >"$d/server.log" 2>&1 9>&- & srv=$!; cd "$d"
+cd /; s6-setuidgid llama-svc env -i MESA_VK_DEVICE_SELECT="$MESA_VK_DEVICE_SELECT" HOME=/var/lib/llama/home XDG_CACHE_HOME=/var/cache/llama PATH=/usr/local/bin:/usr/bin LD_LIBRARY_PATH="$worker_lib" GGML_VK_TRY_SPARSE_PREFILL=1 $extra $profile_env /usr/local/bin/llama-server "$@" --alias "$m" --host 127.0.0.1 --port "$port" --no-webui --metrics -np 1 --fit off --load-mode mmap --lazy-mode on --cache-ram "${CACHE_MIB:-5120}" --slot-prompt-similarity "${SIM:-0.90}" --ctx-checkpoints "${CHECKPOINTS:-32}" --checkpoint-min-step "${SPACING:-8192}" >"$d/server.log" 2>&1 9>&- & srv=$!; cd "$d"
 i=0; until curl -fs --max-time 2 "$ep/health" >/dev/null; do i=$((i+1)); kill -0 "$srv" && test "$i" -le 90 || { tail -12 server.log; exit 1; }; sleep 1; done
 vk=$(realpath "$lib/libggml-vulkan.so.1")
 awk -v path="$vk" '$NF==path{found=1} END{exit !found}' "/proc/$srv/maps"
