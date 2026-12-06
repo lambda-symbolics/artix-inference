@@ -103,3 +103,5 @@ I used `llama-bench` on `712bcab` to time 128 single-token steps after untimed p
 The [BT1 patch](https://github.com/lambda-symbolics/llama.cpp/commit/2d4b4f7) gives one query token a 64-thread workgroup. The BT8 control uses 256 threads and computes eight query lanes even if only one is used. Both paths use the same key tile and score calculation. BT1 applies to the RDNA3 shape that Qwen uses for decode: F32 pooled keys and four query heads of width 128.
 
 At 43,008 pooled keys, the isolated kernel took 177.17–179.84µs with BT8 and 65.27–65.84µs with BT1. Each arm passed 12 comparisons against CPU and 36 cases for the existing multi-token path. See [the timings](results/vulkan-indexer-bt1.json).
+
+After prefilling 172,016 tokens, I timed four runs of 128 single-token steps in order BT8, BT1, BT1, BT8. The BT8 runs averaged 69.26 tokens/s. The BT1 runs averaged 75.47 tokens/s, a 9.0% gain. This comparison used the same library in all four runs. I checked the selected pipeline in each run. These figures exclude prefill and use an allocated context of 172,288 tokens.
