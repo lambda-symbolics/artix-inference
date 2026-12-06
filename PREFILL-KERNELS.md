@@ -63,3 +63,9 @@ We timed the direct shader against the original F16 mask plus subgroup compactio
 At 176,128 cells, the old path writes a 172 MiB dense mask. The direct shader replaces that intermediate with ordered rows. These are medians from 21 samples per path after warmup. They exclude attention, K/V staging and the rest of the model. We did not deploy the prototype. See [the timings](results/qsa-direct-rows.json).
 
 We also [timed the stages in Qwen](https://github.com/lambda-symbolics/llama.cpp/commit/b415877) during a 131,072-token prefill. The mask and compaction took 0.91s and 0.92s of GPU time. K/V staging took 1.45s, and sparse attention including reduction took 11.43s. These samples cover the matching sparse stages, not every attention call. The selector accounts for about 1.8s in this profile even if the cost of the new shader is ignored. Removing the dense mask could reduce memory use, but the selector alone cannot close the gap to a 75s prefill. See [the stage profile](results/qsa-stage-profile.json).
+
+## Measure routing on real input
+
+We [sampled Qwen](bench/qwen-routing-overlap.md) on public source code and prose. At 131,072 tokens, 39 routed layers required 14,715 expert tiles at width 16 and 8,730 at width 64. One expert received 492 of the 512 tokens in one layer. This skew could explain why smaller tiles did not help across the whole model. The isolated tile fixture used about 16 assignments per expert on average.
+
+At that depth, groups of 4, 8 and 16 adjacent queries had 1.84, 2.49 and 3.40 selections per distinct pool, respectively. At 16,384 tokens, the same ratios were 2.76, 4.57 and 7.41. These are bounds on reuse of selected pools in this corpus. They do not measure memory traffic or kernel speed. See [the counts at all four depths](results/qwen-routing-overlap.json).

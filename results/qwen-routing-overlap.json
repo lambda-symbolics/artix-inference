@@ -1,0 +1,25 @@
+{
+  "vulkan_commit": "d4e76724588f2e44329349a08e474b9ada1af46b",
+  "corpus_commit": "d4e76724588f2e44329349a08e474b9ada1af46b",
+  "corpus_sha256": "5572b49aa59cbbd07c8e7a51e486f38072f889556ff12a50f98abebe77c7bd03",
+  "gpu": "Radeon RX 7800 XT",
+  "n_ctx": 176128,
+  "batch": 512,
+  "ubatch": 512,
+  "kv_type": "q8_0",
+  "routed_layers_per_sample": 39,
+  "indexer_layers_per_sample": 10,
+  "expert_tile_widths": [16, 32, 64],
+  "query_group_widths": [4, 8, 16],
+  "expert_assignments_per_sample": 159744,
+  "pool_selections_per_sample": 2621440,
+  "samples": [
+    {"depth": 16384, "median_active_experts": 155, "median_peak_assignments": 314, "max_expert_assignments": 455, "expert_tiles": [13698, 9179, 7175], "pool_union_counts": [949584, 573121, 353928]},
+    {"depth": 32768, "median_active_experts": 177, "median_peak_assignments": 369, "max_expert_assignments": 502, "expert_tiles": [14156, 9744, 7858], "pool_union_counts": [1146059, 752562, 492526]},
+    {"depth": 77824, "median_active_experts": 196, "median_peak_assignments": 238, "max_expert_assignments": 502, "expert_tiles": [14506, 10180, 8414], "pool_union_counts": [1475752, 1079630, 773467]},
+    {"depth": 131072, "median_active_experts": 201, "median_peak_assignments": 295, "max_expert_assignments": 492, "expert_tiles": [14715, 10495, 8730], "pool_union_counts": [1428388, 1052892, 770523]}
+  ],
+  "max_board_vram_bytes": 15645728768,
+  "min_available_host_kib": 14279256,
+  "supervised_qwen_restored": true
+}
