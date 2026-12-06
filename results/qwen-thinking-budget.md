@@ -28,3 +28,7 @@ Qwen used an uncapped default for these probes. The synthetic prompts did not re
 On the uncapped worker, I compared ordinary requests with requests that set a budget of 512. A synthetic arithmetic prompt that asked for twelve checks went from 1,026 to 512 reasoning text tokens and from 1,889 to 1,234 completion tokens. Both replies failed the exact final-answer check. This measured the cutoff, not answer quality.
 
 The short retrieval and the ticket round trip passed in both arms. One short arithmetic pair differed in answer format even though neither reply reached the cap. On a repeat, the uncapped request reproduced the format failure.
+
+## Verify the live default
+
+I set the Qwen alias to 512 and verified `--reasoning-budget 512` in the running worker. The replay used the alias default at low effort. The 172,016-token cold prefill took 104.23 seconds. All four alternating retrievals were exact. Both returns needed 23 new prompt tokens. The count from 1 to 80 and the ticket round trip passed. I kept the uncapped GSQ-RCO preset for rollback.
