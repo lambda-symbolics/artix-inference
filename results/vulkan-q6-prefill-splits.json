@@ -1,0 +1,20 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "base_commit": "72017a5",
+  "trial_commit": "2e45cb4",
+  "trial_dso_sha256": "5dca68d59267f4c25201e01a80ec0328b46f66cfdff9815ab12543849ae492a2",
+  "cpu_reference_checks": 10,
+  "order": ["default", 1, 2, 3, 4, 4, 3, 2, 1, "default"],
+  "shapes": [
+    {
+      "mnk": [12288, 512, 2048], "activation": "q8_1", "tile": [64, 128], "default_splits": 1,
+      "us_per_graph": [889.60, 908.52, 1049.66, 1230.35, 1390.98, 1392.23, 1233.83, 1053.81, 916.32, 915.03]
+    },
+    {
+      "mnk": [2048, 512, 4096], "activation": "f16", "tile": [128, 128], "default_splits": 3,
+      "us_per_graph": [362.06, 513.53, 409.84, 347.38, 365.53, 366.06, 349.68, 409.89, 510.72, 362.53]
+    }
+  ],
+  "production_profile_and_libraries_verified_after_restore": true,
+  "deployed": false
+}

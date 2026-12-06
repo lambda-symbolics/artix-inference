@@ -46,6 +46,8 @@ We tried [reusing activation fragments across rows](https://github.com/lambda-sy
 
 We compared [two wider integer tiles](https://github.com/lambda-symbolics/llama.cpp/commit/93d95b4c598cce18aef57037501a23c261c11f2c) against the deployed 64×128 tile. Both wider tiles passed two comparisons against CPU. For the 12,288 × 512 × 2,048 projection, the mean rose from 899 µs to 1,024 µs for 128×64 and to 1,003 µs for 128×128. For the 512 × 512 × 2,048 projection, both wider tiles took about 80 µs against 73 µs for the control. We kept the 64×128 tile. See [the six runs per shape](results/vulkan-q6-prefill-wide.json).
 
+I [varied the number of K splits](https://github.com/lambda-symbolics/llama.cpp/commit/2e45cb4) without changing the tiles or activation types. All ten CPU comparisons passed. On the 12,288-row projection, two, three and four splits took about 1,052, 1,232 and 1,392 µs per graph. The default single split took about 902 µs. On the 2,048-row projection, one, two and four splits lost to the default of three. I kept both defaults. See the [isolated timings](results/vulkan-q6-prefill-splits.json).
+
 ## Dense Q5 tail trial
 
 For [the Q5_K projection with 260 output rows](https://github.com/lambda-symbolics/llama.cpp/tree/gfx1101-q5-tail-tile), the 64×64 tile cut the padding in the final row tile. The split count also changed from five to three. Both arms passed the CPU comparison. The projected graph took 134.2–139.0 µs with the original tile and 120.6–120.8 µs with the smaller one. In one pair of fresh 78,189-token prefills, the times were 47.23s and 47.16s. That difference does not establish a whole-model gain. The smaller tile was not deployed. See [the timings](results/dense-q5-tail.json).
