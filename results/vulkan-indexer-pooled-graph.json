@@ -1,0 +1,38 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "backend": "Vulkan RADV",
+  "control_commit": "2d4b4f7",
+  "candidate_commit": "72017a5",
+  "graph_fixture_commit": "e6c422f",
+  "candidate_dso_sha256": "26f16377e547856c6135332d1d4fa7f7620b2ca0b25588d216b418edf5894169",
+  "build": {
+    "unchanged_spirv_tiles": [8, 32, 1],
+    "direct_tile_spirv_validated": true,
+    "private_host_objects_rebuilt": 4,
+    "loader_dependencies_verified_as_service_uid": true
+  },
+  "scheduled_graph": {
+    "eligible_cases": [
+      {"keys": 63, "stride_bytes": 306},
+      {"keys": 64, "stride_bytes": 306},
+      {"keys": 65, "stride_bytes": 306},
+      {"keys": 43008, "stride_bytes": 272}
+    ],
+    "updates_per_case": 3,
+    "fallback_cases": ["exported gather", "intervening representative write"],
+    "scores_and_top_key_bitwise_equal": true,
+    "fresh_and_old_representatives_verified": true,
+    "masked_dummy_verified": true
+  },
+  "model_route_probe": {
+    "prefilled_tokens": 172016,
+    "generated_tokens": 8,
+    "allocated_context": 172032,
+    "pooled_keys": 43008,
+    "stride_bytes": 272,
+    "pipeline": "lightning_indexer_bt1_pooled_q8_0",
+    "min_free_vram_bytes": 1649385472
+  },
+  "restored_worker_and_both_libraries_verified": true,
+  "deployed": false
+}
