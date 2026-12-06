@@ -14,6 +14,12 @@ With ReBAR enabled and the desktop on the iGPU, the same cold A prefill took 130
 
 We compared two fresh full-window replays on the pooled Vulkan backend. We set `COUNT_BACKEND_SAMPLING=0` or `1` for the count turn alone. The 371-token count took 4.583s without the request flag and 4.468s with it (80.73 and 82.81 tokens/s). Both runs produced byte-identical count and reasoning text. All alternating retrievals and the ticket check passed. The logs did not establish which sampler ran, and we measured one run per setting. We kept production unchanged. See the [request comparison](results/full-window-backend-sampling.json).
 
+## GSQ-RCO IQ2_S
+
+I ran one replay per decoder at 176,128 context with Q8_0 KV and the same CPU Q4_0 n-gram shard. GSQ-RCO took 113.35s for 172,016 uncached tokens, compared with 111.05s for AtomicChat. The count at depth ran at 82.87 versus 80.67 tokens/s. GSQ-RCO also generated fewer tokens on the count (330 versus 371), so the shorter wall time did not all come from faster decoding.
+
+Both builds returned the exact retrieval answers, and each alternating return evaluated 23 new tokens. Both passed the ticket round trip. The replay used low reasoning effort and greedy sampling. It does not establish broader answer quality or test repetition under the live sampling defaults. I restored AtomicChat after each arm. See the [replay results](results/qwen-gsq-rco.json).
+
 ## Upstream and host settings
 
 The [45-commit upstream comparison](https://github.com/ggml-org/llama.cpp/compare/1579b02545274244eb159d204218d8dfab37baf0...986cb96a8dd01c2242f200d049fe7fd4445fd723) includes [RDNA3/4 tuning for the attention flip shader](https://github.com/ggml-org/llama.cpp/commit/c3e91d61a262592ee475a3f8fd4c48253a0e4432). The new workgroup ordering is explicitly for `!USE_SPARSE`. It is not the larger-batch sparse dispatch in this fork. Upstream also [corrected the hidden-state normalization](https://github.com/ggml-org/llama.cpp/commit/0a069810e605f3d5486bfea489164dba46647614) in Qwen's speculative draft graph. Speculation is off in production. A decode benchmark on the older pin cannot qualify that graph for deployment.
