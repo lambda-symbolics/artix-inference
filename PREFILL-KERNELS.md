@@ -148,3 +148,7 @@ Direct stores reduced the time of each isolated projection by less than 1%. All 
 ## Score pooled keys directly from the Q8_0 cache
 
 At 43,008 pooled keys, the [standalone fixture](https://github.com/lambda-symbolics/llama.cpp/commit/108f91c908fa22c75bfa8dfc79e37d495a6d7629) took a median of 314.24 µs for the F32 gather and BT1 scorer. The direct Q8_0 scorer took 149.68 µs. Both paths produced bitwise identical scores in all five cases, including shuffled cells and padded strides. See [the fixture results](results/vulkan-indexer-pooled-rows.json). These are GPU timings for one layer and one query. They do not measure throughput in the model.
+
+## Share K/V loads across adjacent queries
+
+At 131,072 tokens, adjacent queries nominated about 266 of the same pools out of 512 per query. See the [measured pool membership](results/qsa-pool-membership.json). I used that overlap in a [standalone staging test](https://github.com/lambda-symbolics/llama.cpp/commit/ae05528). The paired arm searched for shared cells within matching tiles of the two ordered rows. On synthetic rows at the same depth, a 16-cell tile could avoid 5.2% of the cell visits. That tile took 1.90 ms with sharing and 1.29 ms without it. Larger tiles lost more time. The checksums matched the CPU results for both K/V heads in all 13 cases. I skipped graph integration. See the [timings](results/vulkan-qsa-paired-cell-stage.json).

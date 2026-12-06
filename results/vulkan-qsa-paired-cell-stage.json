@@ -1,0 +1,20 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "fixture_commit": "ae05528",
+  "subgroup_width": 64,
+  "queries": 512,
+  "kv_heads": 2,
+  "row_capacity": 2051,
+  "tile_widths": [16, 32, 64],
+  "visits_per_depth": 1049344,
+  "cpu_checksum_and_guard_checks": 13,
+  "timed_dispatches_per_arm_and_case": 10,
+  "samples": [
+    {"depth": 16384, "intersection": 414976, "same_tile": [124180, 209488, 300148], "control_us": [1311.100, 1188.520, 1251.820], "paired_us": [1736.600, 2977.900, 8825.700]},
+    {"depth": 32768, "intersection": 356608, "same_tile": [84428, 148252, 228836], "control_us": [1268.120, 1164.680, 1252.140], "paired_us": [1684.620, 2951.360, 9057.160]},
+    {"depth": 77824, "intersection": 256256, "same_tile": [49560, 89932, 147644], "control_us": [1270.020, 1179.320, 1295.480], "paired_us": [1761.920, 3144.140, 10178.620]},
+    {"depth": 131072, "intersection": 272640, "same_tile": [54812, 98328, 158140], "control_us": [1285.960, 1197.500, 1255.020], "paired_us": [1899.820, 3384.340, 10056.260]}
+  ],
+  "production_profile_and_libraries_verified_after_restore": true,
+  "deployed": false
+}
