@@ -97,5 +97,7 @@ I verified `matmul_q8_0_q8_1_2` in the control and `matmul_quant_f16_f16acc_alig
 | --- | --- | ---: | ---: | ---: | ---: |
 | 1 | Q8_1 control | 98.404 s | 98.614 s | 1,353 MiB | 4.77 GiB |
 | 2 | F16 | 97.498 s | 97.714 s | 1,082 MiB | 4.80 GiB |
+| 3 | F16 | 97.478 s | 97.668 s | 1,082 MiB | 4.84 GiB |
+| 4 | Q8_1 control | 98.737 s | 98.931 s | 1,040 MiB | 4.78 GiB |
 
-I measured 0.906 s less cold prefill and 271 MiB less free VRAM with F16 in this pair. Both arms met the 512 MiB VRAM floor and the 4 GiB MemAvailable target. I kept the production build. One pair cannot separate a change of this size from run order.
+I repeated the comparison in reverse order. The same dispatch and replay checks passed in both repeats. F16 reduced cold prefill by 0.906 s in the first pair and 1.259 s in the second. The mean reduction was 1.082 s (1.1%). The minimum free VRAM was 271 MiB lower with F16 in the first pair and 42 MiB higher in the second. Both routes met the 512 MiB VRAM floor and the 4 GiB MemAvailable target in all four runs. I kept the production build. I have not measured F16 together with compact attention.
