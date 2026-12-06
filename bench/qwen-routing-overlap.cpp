@@ -43,6 +43,24 @@ size_t tiled_union(const ids_matrix & ids, int q) {
     return count;
 }
 
+// Count distinct pools by how many queries in the same group selected them.
+std::vector<size_t> pool_membership(const ids_matrix & ids, int group_width) {
+    std::vector<size_t> by_queries(group_width);
+    std::vector<int32_t> tile;
+    tile.reserve(group_width * ids.width);
+    for (int first = 0; first < ids.height; first += group_width) {
+        const int last = std::min(first + group_width, ids.height);
+        tile.assign(ids.data.begin() + first * ids.width, ids.data.begin() + last * ids.width);
+        std::sort(tile.begin(), tile.end());
+        for (auto begin = tile.begin(); begin != tile.end();) {
+            auto end = std::find_if(begin, tile.end(), [&](int32_t id) { return id != *begin; });
+            ++by_queries[end - begin - 1];
+            begin = end;
+        }
+    }
+    return by_queries;
+}
+
 std::array<int, 5> routing_counts(const ids_matrix & ids) {
     std::array<int, expert_count> counts{};
     for (int32_t id : ids.data) {
@@ -97,6 +115,13 @@ bool collect(ggml_tensor * t, bool ask, void * context) {
     } else {
         std::printf("pool %d %s %lld %zu %zu %zu %zu\n", s.depth, t->name, static_cast<long long>(bound),
                     ids.data.size(), tiled_union(ids, 4), tiled_union(ids, 8), tiled_union(ids, 16));
+        for (int group : {2, 4, 8}) {
+            std::printf("membership %d %s %d", s.depth, t->name, group);
+            for (size_t count : pool_membership(ids, group)) {
+                std::printf(" %zu", count);
+            }
+            std::putchar('\n');
+        }
         ++s.indexer_layers;
     }
     return true;
@@ -149,7 +174,9 @@ int main(int argc, char ** argv) {
     if (argc == 2 && std::string_view(argv[1]) == "--self-test") {
         const ids_matrix ids{2, 3, {0, 1, 0, 2, 1, 2}};
         return tiled_union(ids, 1) != 6 || tiled_union(ids, 2) != 5 || tiled_union(ids, 4) != 3 ||
-               routing_counts(ids) != std::array<int, 5>{3, 2, 3, 3, 3};
+            routing_counts(ids) != std::array<int, 5>{3, 2, 3, 3, 3} ||
+            pool_membership(ids, 2) != std::vector<size_t>{4, 1} ||
+            pool_membership(ids, 4) != std::vector<size_t>{0, 3, 0, 0};
     }
     common_init();
     common_params p;
