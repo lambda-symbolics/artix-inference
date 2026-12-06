@@ -58,6 +58,10 @@ The `router-lru-indexer-pooled-176128` preset uses Vulkan `72017a5` and cache li
 
 I tested two lower split counts for single-query sparse attention. Both passed CPU comparisons at 33,280 and 33,283 KV cells. At 172,032 cells, the 11-split and 17-split variants took 129.60 and 115.35 µs per graph. The default 33 splits took 109.85 µs. I kept the default. See the [isolated timings](results/vulkan-qsa-decode-splits.json).
 
+## Decode profile at full depth
+
+At 172,016 tokens, I profiled Vulkan operations separately. The BF16 512×1×2,048 projection took 0.092 ms per token. In the older concurrent profile, the group of the projection and three row operations took 1.35 ms per token. The two profiles used different builds and barriers. The isolated projection time does not support tuning it first. In the newer profile, scoring the pooled Q8 keys took 1.25 ms per token. See the [operation timings](results/vulkan-decode-pooled-profile.json).
+
 ## Reproduce a tuning arm
 
 Use the root-owned scripts from this checkout on the Artix machine with the deployed sparse router already running. Reserve both users' slot for the full sequence. `bench/tune-sparse.sh` takes the nonblocking GPU lock, checks the model-scoped counters and restores the supervised service after each worker trial. The local profile script must be readable by `llama-svc`. For `prefill`, first generate the two ledgers with `sh bench/long-chats.sh --prepare` on the client and copy `B.json` to the host.

@@ -1,0 +1,36 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "backend": "Vulkan RADV",
+  "vulkan_commit": "72017a5",
+  "cache_commit": "692c855",
+  "kv_type": "q8_0",
+  "batch": 512,
+  "microbatch": 512,
+  "threads": 6,
+  "instrumentation": "Vulkan serial operation timestamps with a barrier after each operation or fusion",
+  "profiled_decode_steps_per_run": 32,
+  "shallow_profile": {
+    "prefilled_tokens": 4096,
+    "pooled_indexer_us": 13550.00,
+    "bf16_512_1_2048_us": 2691.48
+  },
+  "full_depth_profile": {
+    "prefilled_tokens": 172016,
+    "min_free_vram_bytes": 1604952064,
+    "min_available_host_kib": 10988440,
+    "pooled_route_verified": true,
+    "selected_operation_us": {
+      "pooled_indexer": 39912.48,
+      "q6_k_12288_1_2048": 38825.08,
+      "flash_attention_172032_and_172288": 38735.64,
+      "routed_iq2_xs_512_8_2048": 25716.88,
+      "q6_k_248320_1_2048": 24280.64,
+      "top_k_mask": 12148.72,
+      "top_k_512": 12062.68,
+      "all_set_rows": 4737.72,
+      "bf16_512_1_2048": 2936.96,
+      "unfused_get_rows": 819.24
+    }
+  },
+  "restored_worker_and_both_libraries_verified": true
+}
