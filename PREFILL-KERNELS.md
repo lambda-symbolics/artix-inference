@@ -121,3 +121,14 @@ I used [three single-token fixtures](https://github.com/lambda-symbolics/llama.c
 | 12,287 × 1 × 2,048 | 20.17 µs | 20.70 µs |
 
 The larger projection lost time. The smaller projection saved about 0.47 µs per call, or about 0.019 ms per token at 40 calls. I kept the F32 path for both. See [the four timing runs](results/vulkan-q6-decode-route.json).
+
+## Compare smaller Q6_K prefill tiles
+
+I compared [three integer cooperative matrix tiles](https://github.com/lambda-symbolics/llama.cpp/commit/3bd9fed) on two 512-token Q6_K projections. Both projections passed the CPU comparison with all three tiles. The timings include activation conversion and any split-K reduction.
+
+| Projection (M × N × K) | 64 × 128 | 64 × 64 | 32 × 32 |
+| --- | ---: | ---: | ---: |
+| 12,288 × 512 × 2,048 | 897.02 µs | 1,022.19 µs | 1,921.17 µs |
+| 512 × 512 × 2,048 | 72.54 µs | 69.47 µs | 95.79 µs |
+
+I kept the 64 × 128 tile for both. The smaller projection saved about 3 µs per call with 64 × 64. I did not measure that tile on a full prompt. See [the six timing runs](results/vulkan-q6-prefill-tiles.json).

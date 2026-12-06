@@ -1,0 +1,14 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "base": "2d4b4f7",
+  "trial": "3bd9fed",
+  "library_sha256": "4cba4e1ca529b1cd74f1a9bb60dd325258d30e7357ea4de4f8810713747acbaa",
+  "activation_type": "q8_1",
+  "cpu_reference_cases_per_tile": 2,
+  "tile_order": ["64x128", "64x64", "32x32", "32x32", "64x64", "64x128"],
+  "graph_timings_including_conversion_and_reduction": [
+    {"m": 12288, "n": 512, "k": 2048, "split_k": [1, 1, 1, 1, 1, 1], "us_per_run": [883.16, 1021.07, 1928.16, 1914.17, 1023.30, 910.87]},
+    {"m": 512, "n": 512, "k": 2048, "split_k": [3, 3, 1, 1, 3, 3], "us_per_run": [72.60, 71.32, 96.16, 95.42, 67.61, 72.47]}
+  ],
+  "deployed": false
+}
