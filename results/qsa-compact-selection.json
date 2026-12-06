@@ -1,0 +1,14 @@
+{
+  "llama_cpp_revision": "9bf4403463927fbebce712de8934bb4b91cb1437",
+  "gpu": "AMD Radeon RX 7800 XT",
+  "vulkan_dso_sha256": "0e1f0b1ffc04f4be134c55f0577a3d06a9699a004913a14144be017bd8f53c98",
+  "fixture_sha256": "fc568911e62817a202fd0d2b34c5955483156eb5c78892910b8b44f47ef9319d",
+  "reference": "Ascending finite columns of the CPU TOP_K_MASK, truncated to capacity and padded with -1",
+  "kv_rows_tested": [32768, 131072, 176127, 176128],
+  "capacities": [17, 2051],
+  "queries_per_stream": 3,
+  "streams": 2,
+  "exact_rows": {"CPU": 48, "Vulkan0": 48},
+  "production_restored_and_verified": true,
+  "model_timing_measured": false
+}
