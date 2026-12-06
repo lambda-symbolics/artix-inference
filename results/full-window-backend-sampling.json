@@ -1,0 +1,23 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "vulkan_commit": "72017a5",
+  "cache_commit": "692c855",
+  "n_ctx": 176128,
+  "batch": 512,
+  "ubatch": 512,
+  "kv_type": "q8_0",
+  "cold_new_tokens": 172016,
+  "cold_cached_tokens": 0,
+  "return_new_tokens": [23, 23],
+  "count_prompt_tokens": 172123,
+  "count_generated_tokens": 371,
+  "count_message_and_reasoning_equal": true,
+  "arms": [
+    {"request_backend_sampling_on_count": false, "cold_ms": 110829.905, "count_ms": 4582.996, "count_tok_s": 80.7332146918741, "min_free_vram_bytes": 1567481856, "min_available_host_kib": 5142552},
+    {"request_backend_sampling_on_count": true, "cold_ms": 111035.314, "count_ms": 4467.928, "count_tok_s": 82.8124356524993, "min_free_vram_bytes": 1452240896, "min_available_host_kib": 5129816}
+  ],
+  "active_sampler_route_verified": false,
+  "exact_retrieval_and_ticket_passed_in_both_arms": true,
+  "production_profile_and_libraries_verified_after_each_arm": true,
+  "deployed": false
+}

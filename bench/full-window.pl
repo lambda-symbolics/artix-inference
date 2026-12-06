@@ -9,6 +9,8 @@ my $url=$ENV{LLAMA_URL} or die 'set LLAMA_URL';
 my $http=HTTP::Tiny->new(timeout=>350,no_proxy=>[($url =~ m{://([^:/]+)})]);
 sub load_json { open my $f,'<',$_[0] or die $!; local $/; decode_json(<$f>) }
 my $A=load_json($a); my $B=load_json($b);
+my $count_backend = $ENV{COUNT_BACKEND_SAMPLING};
+die 'set COUNT_BACKEND_SAMPLING to 0 or 1' if defined($count_backend) && $count_backend !~ /\A[01]\z/;
 $|=1;
 sub send_chat {
     my ($id,$req,$word)=@_;
@@ -31,4 +33,8 @@ for my $turn (['A2',$A,'amberlark'],['B2',$B,'bluejay']) {
     push @{$turn->[1]{messages}},{role=>'user',content=>$follow}; send_chat(@$turn);
 }
 push @{$A->{messages}},{role=>'user',content=>'List the integers 1 through 80 inclusive, in order, separated by commas. Output only the numbers.'};
-$A->{max_tokens}=2048; send_chat('A-count',$A,join(',',1..80));
+$A->{max_tokens}=2048;
+if (defined $count_backend) {
+    $A->{backend_sampling} = $count_backend eq '1' ? JSON::PP::true : JSON::PP::false;
+}
+send_chat('A-count',$A,join(',',1..80));
