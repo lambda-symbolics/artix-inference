@@ -38,7 +38,7 @@ p=/etc/s6/config/llama-profiles
 known=
 for conf in router-sparse-176128 router-prefill-176128 router-lru-176128 \
     router-lru-routed-176128 router-lru-dense-f16-176128 router-lru-indexer-bt1-176128 \
-    router-lru-indexer-pooled-176128; do
+    router-lru-indexer-pooled-176128 router-lru-radix-hc-176128; do
     if cmp -s /etc/s6/config/llama.conf "$p/$conf.conf"; then
         known=$conf
         break
