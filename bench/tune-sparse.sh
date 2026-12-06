@@ -96,6 +96,8 @@ case ${TRACE_DENSE_K:-0} in 0) :;; 1) extra="$extra GGML_VK_TRACE_DENSE_K=1";; *
 case ${TRY_DENSE_K_F16:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_DENSE_K_F16=1";; *) exit 2;; esac
 case ${HC_UP_F16:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_HC_UP_F16=1";; *) exit 2;; esac
 case ${TRACE_HC_UP:-0} in 0) :;; 1) extra="$extra GGML_VK_TRACE_HC_UP=1";; *) exit 2;; esac
+case ${POOL_TOPK_RADIX:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_POOL_TOPK_RADIX=1";; *) exit 2;; esac
+case ${TRACE_POOL_TOPK:-0} in 0) :;; 1) test "$mode" = trace; extra="$extra GGML_VK_PIPELINE_STATS=topk";; *) exit 2;; esac
 if test -n "${CACHE_LIB:-}"; then
     test -r "$CACHE_LIB/libllama-server-impl.so"; worker_lib=$CACHE_LIB:$worker_lib
     case ${RESERVE_MIB:?} in ''|*[!0-9]*) exit 2;; esac; test "$RESERVE_MIB" -gt 0

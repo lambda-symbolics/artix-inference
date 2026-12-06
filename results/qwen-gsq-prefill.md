@@ -101,3 +101,18 @@ I verified `matmul_q8_0_q8_1_2` in the control and `matmul_quant_f16_f16acc_alig
 | 4 | Q8_1 control | 98.737 s | 98.931 s | 1,040 MiB | 4.78 GiB |
 
 I repeated the comparison in reverse order. The same dispatch and replay checks passed in both repeats. F16 reduced cold prefill by 0.906 s in the first pair and 1.259 s in the second. The mean reduction was 1.082 s (1.1%). The minimum free VRAM was 271 MiB lower with F16 in the first pair and 42 MiB higher in the second. Both routes met the 512 MiB VRAM floor and the 4 GiB MemAvailable target in all four runs. I kept the production build. I have not measured F16 together with compact attention.
+
+## Compare pooled top-k selectors
+
+I compared the tournament path with the [existing radix kernel](https://github.com/lambda-symbolics/llama.cpp/commit/e23bf5cf6025fa655ba5afd669d3a212685c9563) for 512 picks per query and 896 queries per batch. I used the same Vulkan library in both arms. In the exact model profile, top-k groups with this shape accounted for 3.120 s of summed GPU time.
+
+| Score columns | Tournament, distinct scores | Radix, distinct scores | Tournament, tied scores | Radix, tied scores |
+| ---: | ---: | ---: | ---: | ---: |
+| 4,992 | 0.747–0.749 ms | 0.188–0.192 ms | 0.968–0.969 ms | 0.205–0.209 ms |
+| 16,384 | 2.022–2.037 ms | 0.381–0.394 ms | 2.642–2.674 ms | 0.458–0.459 ms |
+| 32,768 | 3.134–3.142 ms | 0.674–0.683 ms | 3.996–4.030 ms | 0.807–0.808 ms |
+| 42,624 | 3.895–3.914 ms | 0.874–0.875 ms | 4.851–4.855 ms | 1.049–1.051 ms |
+
+The ranges span two block medians per route. I timed 21 synchronized graphs per block after four warmups. The [fixture](../bench/pool-topk-route.cpp) checked all 896 rows at each width against CPU. Both routes returned the correct scores and the same live indices for distinct scores and sparse rows. The routes chose different indices for ties at the cutoff. Each route reproduced the same set of indices on repeat. The radix path bypasses the tournament double buffer, which is 294 MiB at 42,624 columns before alignment. This is a scratch size from the source, not a measured board memory saving.
+
+Build the fixture as for `dense-activation-route.cpp` above, using the experimental Vulkan library. Run `GGML_VK_PIPELINE_STATS=topk ./pool-topk-route check` once per route. Then run `./pool-topk-route time` without tracing. Leave `GGML_VK_TRY_POOL_TOPK_RADIX` unset for the control and set it to `1` for the radix arm.
