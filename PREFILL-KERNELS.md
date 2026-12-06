@@ -48,4 +48,14 @@ For [the Q5_K projection with 260 output rows](https://github.com/lambda-symboli
 
 ## Direct sparse attention rows
 
-The [standalone Vulkan prototype](https://github.com/lambda-symbolics/llama.cpp/tree/gfx1101-qsa-direct-rows) builds ordered rows without writing a dense mask. On the RX 7800 XT, the rows matched the CPU reference byte for byte at cache lengths 176,127 and 176,128. The test covered invalid picks, duplicate cells, empty rows and padding. It did not time the shader or run model attention.
+The [standalone Vulkan prototype](https://github.com/lambda-symbolics/llama.cpp/tree/gfx1101-qsa-direct-rows) builds ordered rows without writing a dense mask. On the RX 7800 XT, the rows matched the CPU reference byte for byte at cache lengths 176,127 and 176,128. The test covered invalid picks, duplicate cells, empty rows and padding.
+
+We timed the direct shader against the original F16 mask plus subgroup compaction on one compute queue. Each path processed the same 512 synthetic query rows. All buffers were in device-local memory. Both paths matched the expected rows and left the guard bytes untouched.
+
+| KV cells | Mask plus compaction | Direct rows | Speedup |
+| ---: | ---: | ---: | ---: |
+| 32,768 | 0.376 ms | 0.099 ms | 3.8× |
+| 131,072 | 1.348 ms | 0.101 ms | 13.4× |
+| 176,128 | 1.787 ms | 0.131 ms | 13.6× |
+
+At 176,128 cells, the old path writes a 172 MiB dense mask. The direct shader replaces that intermediate with ordered rows. These are medians from 21 samples per path after warmup. They exclude attention, K/V staging and the rest of the model. We did not deploy the prototype. See [the timings](results/qsa-direct-rows.json).

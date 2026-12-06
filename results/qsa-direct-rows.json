@@ -1,0 +1,49 @@
+{
+  "fixture": "a0a5fe6acbd32eae6a88d9e0a38c31354745b5ab",
+  "baseline": "d4e76724588f2e44329349a08e474b9ada1af46b",
+  "device": "RX 7800 XT (RADV NAVI32)",
+  "rows": 512,
+  "picks_per_row": 512,
+  "capacity_per_row": 2051,
+  "top_k_mask_group_size": 256,
+  "compact_group_size": 1024,
+  "compact_subgroup_size": 64,
+  "compact_subgroup_count": 16,
+  "timestamp_period_ns": 10,
+  "warmups_per_path": 4,
+  "samples_per_path": 21,
+  "device_local_buffers_only": true,
+  "crafted_vulkan_oracle_cases_passed": 6,
+  "timings": [
+    {
+      "kv_cells": 32768,
+      "dense_mask_bytes": 33554432,
+      "mask_median_ms": 0.210120,
+      "compact_median_ms": 0.165560,
+      "pair_median_ms": 0.376080,
+      "direct_median_ms": 0.099360,
+      "pair_over_direct": 3.785,
+      "output_and_guards_passed": true
+    },
+    {
+      "kv_cells": 131072,
+      "dense_mask_bytes": 134217728,
+      "mask_median_ms": 0.473760,
+      "compact_median_ms": 0.870560,
+      "pair_median_ms": 1.348040,
+      "direct_median_ms": 0.100840,
+      "pair_over_direct": 13.368,
+      "output_and_guards_passed": true
+    },
+    {
+      "kv_cells": 176128,
+      "dense_mask_bytes": 180355072,
+      "mask_median_ms": 0.680200,
+      "compact_median_ms": 1.108680,
+      "pair_median_ms": 1.787280,
+      "direct_median_ms": 0.131320,
+      "pair_over_direct": 13.610,
+      "output_and_guards_passed": true
+    }
+  ]
+}
