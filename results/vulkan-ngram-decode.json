@@ -1,0 +1,49 @@
+{
+  "model": "Qwen4-35B-A3B",
+  "gpu": "Radeon RX 7800 XT",
+  "vulkan_revision": "23527db",
+  "server_cache_revision": "692c855",
+  "context": 176128,
+  "kv": "q8_0",
+  "batch": 512,
+  "ubatch": 512,
+  "temperature": 0,
+  "seed": 42,
+  "ngram_mod": {"n_min": 1, "n_max": 8, "n_match": 16},
+  "requests": [
+    {
+      "task": "retrieval",
+      "cached_tokens": 0,
+      "new_tokens": 172016,
+      "same_visible_answer": true,
+      "exact_in_both_arms": true,
+      "none": {"prefill_ms": 110819.457, "decode_ms": 323.996, "wall_s": 111.183, "generated_tokens": 22, "decode_tok_s": 64.82, "finish": "stop"},
+      "ngram_mod": {"prefill_ms": 111059.034, "decode_ms": 517.169, "wall_s": 111.617, "generated_tokens": 22, "decode_tok_s": 40.61, "draft_tokens": 3, "accepted_tokens": 0, "finish": "stop"}
+    },
+    {
+      "task": "count",
+      "cached_tokens": 172037,
+      "new_tokens": 34,
+      "same_visible_answer": true,
+      "exact_in_both_arms": true,
+      "none": {"prefill_ms": 217.712, "decode_ms": 4654.443, "wall_s": 4.905, "generated_tokens": 332, "decode_tok_s": 71.11, "finish": "stop"},
+      "ngram_mod": {"prefill_ms": 229.964, "decode_ms": 5656.131, "wall_s": 5.919, "generated_tokens": 334, "decode_tok_s": 58.87, "draft_tokens": 17, "accepted_tokens": 0, "finish": "stop"}
+    },
+    {
+      "task": "code",
+      "cached_tokens": 171504,
+      "new_tokens": 543,
+      "same_visible_answer": false,
+      "none": {"prefill_ms": 632.074, "decode_ms": 9914.145, "wall_s": 10.579, "generated_tokens": 712, "decode_tok_s": 71.72, "finish": "stop"},
+      "ngram_mod": {"prefill_ms": 635.917, "decode_ms": 14159.342, "wall_s": 14.828, "generated_tokens": 847, "decode_tok_s": 59.75, "draft_tokens": 59, "accepted_tokens": 14, "finish": "stop"}
+    },
+    {
+      "task": "prose",
+      "cached_tokens": 171535,
+      "new_tokens": 508,
+      "same_visible_answer": false,
+      "none": {"prefill_ms": 506.261, "decode_ms": 13967.800, "wall_s": 14.506, "generated_tokens": 999, "decode_tok_s": 71.45, "finish": "stop"},
+      "ngram_mod": {"prefill_ms": 512.006, "decode_ms": 14726.180, "wall_s": 15.271, "generated_tokens": 884, "decode_tok_s": 59.96, "draft_tokens": 46, "accepted_tokens": 3, "finish": "stop"}
+    }
+  ]
+}
