@@ -22,5 +22,27 @@
     "tok_s": [69.012045, 75.285573, 75.653818, 69.498780],
     "min_free_vram_bytes": [1359818752, 1647042560, 1502425088, 1307385856],
     "min_available_ram_kib": [11014944, 10968188, 10987008, 10977484]
+  },
+  "service_replay": {
+    "order": ["BT8", "BT1"],
+    "allocated_context": 176128,
+    "kv_type": "q8_0",
+    "batch": 512,
+    "microbatch": 512,
+    "threads": 6,
+    "prompt_cache_mib": 12288,
+    "ram_reserve_mib": 4096,
+    "pooled_keys_at_decode": 43008,
+    "exact_answers_and_ticket": [true, true],
+    "vram_capacity_bytes": 17163091968,
+    "max_used_vram_bytes": [15723433984, 15744405504],
+    "min_available_ram_kib": [5097284, 5140352],
+    "turns": [
+      {"id": "A1", "new": 172016, "cached": 0, "generated": 22, "prefill_ms": [111079.335, 110891.704], "decode_ms": [327.055, 305.565], "decode_tok_s": [64.209384, 68.725148], "wall_s": [111.447786, 111.236570]},
+      {"id": "B1", "new": 78176, "cached": 13, "generated": 12, "prefill_ms": [45321.651, 45556.038], "decode_ms": [153.320, 168.379], "decode_tok_s": [71.745369, 65.328812], "wall_s": [46.673107, 50.533155]},
+      {"id": "A2", "new": 23, "cached": 172037, "generated": 30, "prefill_ms": [283.998, 247.555], "decode_ms": [457.228, 405.695], "decode_tok_s": [63.425687, 71.482271], "wall_s": [1.956309, 3.581365]},
+      {"id": "B2", "new": 23, "cached": 78200, "generated": 18, "prefill_ms": [208.569, 216.389], "decode_ms": [234.329, 220.982], "decode_tok_s": [72.547572, 76.929343], "wall_s": [1.465191, 1.120067]},
+      {"id": "A-count", "new": 34, "cached": 172089, "generated": 371, "prefill_ms": [269.416, 286.280], "decode_ms": [5221.487, 4819.348], "decode_tok_s": [70.861040, 76.773871], "wall_s": [6.202616, 6.011190]}
+    ]
   }
 }

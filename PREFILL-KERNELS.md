@@ -105,3 +105,7 @@ The [BT1 patch](https://github.com/lambda-symbolics/llama.cpp/commit/2d4b4f7) gi
 At 43,008 pooled keys, the isolated kernel took 177.17–179.84µs with BT8 and 65.27–65.84µs with BT1. Each arm passed 12 comparisons against CPU and 36 cases for the existing multi-token path. See [the timings](results/vulkan-indexer-bt1.json).
 
 After prefilling 172,016 tokens, I timed four runs of 128 single-token steps in order BT8, BT1, BT1, BT8. The BT8 runs averaged 69.26 tokens/s. The BT1 runs averaged 75.47 tokens/s, a 9.0% gain. This comparison used the same library in all four runs. I checked the selected pipeline in each run. These figures exclude prefill and use an allocated context of 172,288 tokens.
+
+I replayed both alternating chats in a 176,128-token service slot. Cold prefill for 172,016 tokens took 111.079s with BT8 and 110.892s with BT1. Each return used 23 new tokens. All retrievals, the count and the tool round trip passed. Both arms generated 371 tokens for the count. Decode rose from 70.86 to 76.77 tokens/s. HTTP times varied across the two runs, so this pair does not establish a gain in return latency. The lowest sampled headroom with BT1 was about 1,353 MiB of free VRAM and 5,020 MiB of available RAM. See [the timings](results/vulkan-indexer-bt1.json).
+
+I deployed `2d4b4f7` as `router-lru-indexer-bt1-176128`. I checked both 176,128-token aliases, the two mapped libraries, the tool round trip and the WireGuard listener. The cache and prefill settings are the same as in the dense FP16 profile. To roll back, activate `router-lru-dense-f16-176128`.
