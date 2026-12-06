@@ -40,8 +40,9 @@ if test "$mode" = plan || test "$mode" = prefill || test "$mode" = full; then
 fi
 test -z "$(ss -H -ltn "sport = :$port")"; srv=; sampler=
 stop_child(){ kill -TERM "$1" 2>/dev/null || :; for i in $(seq 1 50); do kill -0 "$1" 2>/dev/null || break; sleep .1; done; kill -KILL "$1" 2>/dev/null || :; wait "$1" 2>/dev/null || :; }
+idle
 cleanup(){ rc=$?; trap - EXIT INT TERM HUP; if test -n "$sampler"; then stop_child "$sampler"; fi; if test -n "$srv"; then stop_child "$srv"; fi; if test -n "$restore_power"; then echo 0 >"$card/pp_power_profile_mode" || rc=1; echo auto >"$card/power_dpm_force_performance_level" || rc=1; grep -Eq '^ *0 +BOOTUP_DEFAULT\*:' "$card/pp_power_profile_mode" || rc=1; test "$(cat "$card/power_dpm_force_performance_level")" = auto || rc=1; fi; s6 live start -t 120000 llama-srv; for i in $(seq 1 90); do if idle; then echo 'Restored sparse Qwen'; exit "$rc"; fi; sleep 1; done; exit 1; }; trap cleanup EXIT; trap 'exit 1' HUP TERM INT
-s6 live stop -t 60000 llama-srv; for i in $(seq 1 40); do pgrep -u llama-svc -x llama-server >/dev/null || break; sleep 1; done; if pgrep -u llama-svc -x llama-server >/dev/null; then exit 1; fi
+s6 live stop -t 60000 llama-srv 9>&-; for i in $(seq 1 40); do pgrep -u llama-svc -x llama-server >/dev/null || break; sleep 1; done; if pgrep -u llama-svc -x llama-server >/dev/null; then exit 1; fi
 if test "$profile" = compute; then restore_power=1; echo manual >"$card/power_dpm_force_performance_level"; echo 5 >"$card/pp_power_profile_mode"; grep -Eq '^ *5 +COMPUTE\*:' "$card/pp_power_profile_mode"; fi
 cat "$card/pp_power_profile_mode" >power.profile; cat "$card/power_dpm_force_performance_level" >power.dpm; hw=$(echo "$card"/hwmon/hwmon*); cat "$hw/power1_cap" >power.cap
 if test "$mode" = profile; then cd /; s6-setuidgid llama-svc env LD_LIBRARY_PATH="$lib" GGML_VK_TRY_SPARSE_PREFILL=1 N_PROMPT="${N_PROMPT:?}" XDG_CACHE_HOME=/var/cache/llama HOME=/var/lib/llama/home sh "$PROFILE"; exit; fi
@@ -49,6 +50,10 @@ if test "$mode" = decode; then
     # Bound draft memory. This arm measures generation at short context, not 172k prefill.
     set -- --device Vulkan0 -m "$model" -c 8192 -ngl 99 -fa on -ctk q8_0 -ctv q8_0 -ot per_layer_token_embd=CPU -t 6 -tb 6 -b 512 -ub 512
     case ${MTP:-0} in 0) :;; 1) set -- "$@" --spec-type draft-mtp --spec-draft-n-max 1 --spec-draft-type-k q8_0 --spec-draft-type-v q8_0;; *) exit 2;; esac
+fi
+if test -n "${REASONING_BUDGET:-}"; then
+    case $REASONING_BUDGET in *[!0-9]*) exit 2 ;; esac
+    set -- "$@" --reasoning-budget "$REASONING_BUDGET"
 fi
 worker_lib=$lib
 if test "$mode" = decode && test -n "${GRAPH_LIB:-}"; then
@@ -77,7 +82,7 @@ if test -n "${CACHE_LIB:-}"; then grep -Fq "$CACHE_LIB/libllama-server-impl.so" 
 (while kill -0 "$srv" 2>/dev/null; do used=$(cat "$card/mem_info_vram_used"); avail=$(awk '$1=="MemAvailable:"{print $2}' /proc/meminfo); printf '%s %s %s %s\n' "$used" "$avail" "$(cat "$hw/power1_average" 2>/dev/null || echo NA)" "$(cat "$hw/temp1_input")"; if test "$avail" -lt 3145728 || test $(( $(cat "$card/mem_info_vram_total")-used )) -lt 536870912; then echo 'Resource guard' >abort; kill -TERM "$srv"; break; fi; sleep .25; done) >resources 9>&- & sampler=$!
 if test "$mode" = cache; then LLAMA_URL="$ep" timeout -k 5 240 perl "$CLIENT" "${CACHE_CASE:-retain}" >cache.jsonl; cat cache.jsonl
 elif test "$mode" = decode; then LLAMA_URL="$ep" timeout -k 5 90 perl "$CLIENT" >decode.jsonl; cat decode.jsonl
-elif test "$mode" = full; then LLAMA_URL="$ep" timeout -k 5 650 perl "$CLIENT" "$A" "$B" >results.jsonl; cat results.jsonl; if test -n "${TOOL_CLIENT:-}"; then LLAMA_URL="$ep" timeout -k 5 60 perl "$TOOL_CLIENT" "${TOOL_FIXTURE:?}" >tool.json; cat tool.json; fi
+elif test "$mode" = full; then LLAMA_URL="$ep" timeout -k 5 650 perl "$CLIENT" "$A" "$B" >results.jsonl 9>&-; cat results.jsonl; if test -n "${TOOL_CLIENT:-}"; then LLAMA_URL="$ep" timeout -k 5 60 perl "$TOOL_CLIENT" "${TOOL_FIXTURE:?}" >tool.json 9>&-; cat tool.json; fi
 else
     curl -fsS --noproxy '*' --max-time 250 -H 'Content-Type: application/json' --data-binary "@$REQUEST" -w '%{time_total}\n' -o response.json "$ep/v1/chat/completions" >wall
     perl -MJSON::PP -0777 -ne '$j=decode_json($_);$v=$j->{timings};$c=$j->{choices}[0];print encode_json({answer=>$c->{message}{content},timings=>$v}),"\n";die unless $v->{cache_n}==0 && $v->{prompt_n}==$ENV{TOKENS} && lc($c->{message}{content}) eq $ENV{WORD} && $c->{finish_reason} eq "stop"' response.json
