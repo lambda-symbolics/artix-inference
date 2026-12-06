@@ -112,6 +112,8 @@ I replayed both alternating chats in a 176,128-token service slot. Cold prefill 
 
 I deployed `2d4b4f7` as `router-lru-indexer-bt1-176128`. I checked both 176,128-token aliases, the two mapped libraries, the tool round trip and the WireGuard listener. The cache and prefill settings are the same as in the dense FP16 profile. To roll back, activate `router-lru-dense-f16-176128`.
 
+I profiled 32 more decode steps at 172,016 tokens on the deployed BT1 library. The largest timed group was the BF16 projection and row operations at 1.35 ms of GPU time per step. The largest Q6_K projection took 1.21 ms. The two attention cache depths together accounted for 1.19 ms per step, and the indexer took 0.92 ms. Use [these timings](results/vulkan-decode-bt1-profile.json) to choose which kernels to test. Use the uninstrumented runs above to compare throughput.
+
 ## Compare Q6_K decode vector routes
 
 I used [three single-token fixtures](https://github.com/lambda-symbolics/llama.cpp/commit/55f64fe) to compare the default F32 activation path against the Q8_1 activation path. Both passed all three CPU comparisons. The graph timings include activation conversion and exclude dispatch tracing.

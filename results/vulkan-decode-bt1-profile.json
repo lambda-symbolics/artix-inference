@@ -1,0 +1,21 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "backend": "Vulkan RADV",
+  "vulkan_commit": "2d4b4f7",
+  "prefilled_tokens": 172016,
+  "allocated_context": 172288,
+  "kv_type": "q8_0",
+  "profiled_decode_steps": 32,
+  "indexer": {"pipeline": "lightning_indexer_bt1_f32", "pooled_keys": 43008, "query_tile": 1},
+  "min_free_vram_bytes": 1645731840,
+  "selected_gpu_group_us_over_32_steps": {
+    "bf16_projection_and_row_ops": 43235.96,
+    "q6_k_12288_1_2048": 38713.40,
+    "flash_attention_172032_and_172288": 38174.56,
+    "indexer": 29462.08,
+    "q5_k_8192_1_256": 24986.64,
+    "q5_k_260_1_8192": 24503.88,
+    "q6_k_2048_1_4096": 22202.96,
+    "iq2_xs_gate_up": 20967.76
+  }
+}
