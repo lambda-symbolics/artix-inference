@@ -34,6 +34,8 @@ Require 2/2 attention and 9/9 indexer comparisons per arm and a nonempty timing 
 
 A [32 by 16 tile for routed IQ2 projections](https://github.com/lambda-symbolics/llama.cpp/tree/gfx1101-mmid-bn16-trial) was faster in the isolated gate/up shape. IQ2_XS fell from 1.17 ms to 0.94 ms, and IQ2_S from 1.28 ms to 1.18 ms. Both passed the CPU comparison. Across the whole model the same override made the cold 172,016-token prefill slower: **117.30s versus 115.20s**. It also affected other routed projections. We did not deploy it. See [the timings](results/expert-bn16.json).
 
+We then [limited the override to the gate and up projection shape](https://github.com/lambda-symbolics/llama.cpp/tree/gfx1101-mmid-bn16-scoped). Both arms passed six comparisons against CPU. The smaller tile cut isolated projection time by 20% for IQ2_XS and 8% for IQ2_S. In four fresh 78,189-token prefills, the mean was 47.22s with the original tile and 47.36s with the smaller one. We kept the original tile. See [the timings](results/expert-bn16-scoped.json).
+
 ## Dense Q6 trial
 
 We tried [reusing activation fragments across rows](https://github.com/lambda-symbolics/llama.cpp/tree/gfx1101-q6-cm1-reuse-b) in the dense Q6_K integer cooperative matrix shader. Both arms passed three comparisons against CPU, and the dispatch trace showed the intended path with native 16×16×16 matrices. For the larger projection (12,288 × 512 × 2,048), the two control measurements bracketed the two reuse measurements. For the other projection (2,048 × 512 × 4,096), the graph took 405.6–405.7 µs without reuse and 403.8–403.9 µs with reuse. That is less than 0.5%, including activation conversion. We kept the deployed shader and did not time a full prompt with this variant. See [the four runs per shape](results/dense-q6-cm1.json).
@@ -41,3 +43,7 @@ We tried [reusing activation fragments across rows](https://github.com/lambda-sy
 ## Dense Q5 tail trial
 
 For [the Q5_K projection with 260 output rows](https://github.com/lambda-symbolics/llama.cpp/tree/gfx1101-q5-tail-tile), the 64×64 tile cut the padding in the final row tile. The split count also changed from five to three. Both arms passed the CPU comparison. The projected graph took 134.2–139.0 µs with the original tile and 120.6–120.8 µs with the smaller one. In one pair of fresh 78,189-token prefills, the times were 47.23s and 47.16s. That difference does not establish a whole-model gain. The smaller tile was not deployed. See [the timings](results/dense-q5-tail.json).
+
+## Direct sparse attention rows
+
+The [standalone Vulkan prototype](https://github.com/lambda-symbolics/llama.cpp/tree/gfx1101-qsa-direct-rows) builds ordered rows without writing a dense mask. On the RX 7800 XT, the rows matched the CPU reference byte for byte at cache lengths 176,127 and 176,128. The test covered invalid picks, duplicate cells, empty rows and padding. It did not time the shader or run model attention.

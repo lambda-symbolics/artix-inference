@@ -1,0 +1,21 @@
+{
+  "trial": "beb86ce1357a6fc1379b160c8eae4fea5bb3a854",
+  "device": "RX 7800 XT",
+  "deployed": false,
+  "order": ["off", "on", "on", "off"],
+  "shape": {"m": 512, "n": 512, "k": 2048, "experts": 256, "selected": 8, "broadcast_b": true},
+  "cpu_reference_cases_per_arm": {"single_projection": 2, "paired_projection": 4},
+  "tile": {"off": [64, 64], "on": [32, 16]},
+  "single_projection_us": {
+    "iq2_xs": [1175.77, 941.04, 943.98, 1177.95],
+    "iq2_s": [1283.03, 1180.43, 1180.82, 1284.47]
+  },
+  "prefill": {
+    "context": 176128, "batch": 512, "ubatch": 512, "threads_batch": 6,
+    "new_tokens_per_run": 78189, "cached_tokens_per_run": 0,
+    "prompt_ms": [47186.137, 47344.396, 47385.042, 47258.677],
+    "correct": [true, true, true, true],
+    "peak_board_bytes": [15272550400, 15272550400, 15354335232, 15329169408],
+    "min_available_host_kib": [14057980, 14053572, 14062808, 14064548]
+  }
+}
