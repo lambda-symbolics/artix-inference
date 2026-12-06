@@ -1,0 +1,18 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "base": "23527db",
+  "candidate": "2d4b4f72e6ea4f98eacab939832dd8c27faf34b7",
+  "library_sha256": "76df3a388dd36edefdc404481ff7ff3b43d8ce3c7cf45f36330cd689a1cd9df1",
+  "head_width": 128,
+  "query_heads": 4,
+  "query_tokens": 1,
+  "pooled_key_type": "f32",
+  "cpu_reference_cases_per_arm": 12,
+  "fallback_cases_per_arm": 36,
+  "order": ["BT8", "BT1", "BT1", "BT8"],
+  "kernel_us_per_run": [
+    {"pooled_keys": 1088, "us": [19.75, 16.69, 16.61, 19.59]},
+    {"pooled_keys": 32768, "us": [137.44, 51.35, 51.05, 134.52]},
+    {"pooled_keys": 43008, "us": [179.84, 65.84, 65.27, 177.17]}
+  ]
+}

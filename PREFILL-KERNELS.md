@@ -97,3 +97,9 @@ At 172,016 uncached tokens the control took 112.843s and the candidate took 110.
 ## Measure single-token decode at depth
 
 I used `llama-bench` on `712bcab` to time 128 single-token steps after untimed prefill. Throughput fell from 97.8 tokens/s at 4,096 tokens to 74.3 at 131,072 and 69.3 at 172,016. A separate GPU profile covered 32 decode steps at each of the shortest and longest depths. At 172,016 tokens the largest group was the lightning indexer at 2.25ms per step of instrumented GPU time. The large Q6_K projection took 1.19ms per step. These group timings do not measure changes in wall time. See [the timings](results/vulkan-decode.json).
+
+## Score one query token without padding to eight
+
+The [BT1 patch](https://github.com/lambda-symbolics/llama.cpp/commit/2d4b4f7) gives one query token a 64-thread workgroup. The BT8 control uses 256 threads and computes eight query lanes even if only one is used. Both paths use the same key tile and score calculation. BT1 applies to the RDNA3 shape that Qwen uses for decode: F32 pooled keys and four query heads of width 128.
+
+At 43,008 pooled keys, the isolated kernel took 177.17–179.84µs with BT8 and 65.27–65.84µs with BT1. Each arm passed 12 comparisons against CPU and 36 cases for the existing multi-token path. See [the timings](results/vulkan-indexer-bt1.json).

@@ -14,12 +14,20 @@ case $mode in
     profile) set -- GGML_VK_PERF_LOGGER=1 GGML_VK_PERF_LOGGER_CONCURRENT=1 GGML_VK_PERF_LOGGER_FREQUENCY=1; tokens=32;;
     *) exit 2;;
 esac
+if test "${TRACE_INDEXER_BT1:-0}" = 1; then
+    set -- "$@" GGML_VK_TRACE_INDEXER_BT1=1
+fi
 if pgrep -u llama-svc -x llama-server; then
     exit 1
 else
     test "$?" -eq 1
 fi
 mkdir "$out"
+s6-setuidgid llama-svc test -r "$lib/libggml-vulkan.so.1"
+s6-setuidgid llama-svc env LD_LIBRARY_PATH="$lib:/usr/local/lib" \
+    ldd -r /usr/local/bin/llama-bench >"$out/loader.log"
+grep -Fq "$lib/libggml-vulkan.so.1" "$out/loader.log"
+if grep -E 'not found|undefined symbol' "$out/loader.log"; then exit 1; fi
 card=
 for pci in /sys/bus/pci/devices/*; do
     if test "$(cat "$pci/vendor")/$(cat "$pci/device")" = '0x1002/0x747e'; then
@@ -40,6 +48,7 @@ timeout -k 10 360 s6-setuidgid llama-svc env -i PATH=/usr/local/bin:/usr/bin \
     LC_ALL=C MESA_VK_DEVICE_SELECT='1002:747e!' LD_LIBRARY_PATH="$lib:/usr/local/lib" \
     XDG_CACHE_HOME=/var/cache/llama HOME=/var/lib/llama/home \
     GGML_VK_TRY_SPARSE_PREFILL=1 GGML_VK_TRY_EARLY_QSA=1 GGML_VK_TRY_INDEXER_BT32=1 "$@" \
+    GGML_VK_TRY_INDEXER_BT1="${INDEXER_BT1:-0}" GGML_VK_TRY_DENSE_K_F16="${TRY_DENSE_K_F16:-0}" \
     /usr/local/bin/llama-bench -m "$model" -dev Vulkan0 -ngl 99 -fa on -lm mmap -lzm on \
     -ot per_layer_token_embd=CPU -t 6 -b 512 -ub 512 -ctk q8_0 -ctv q8_0 \
     -p 0 -n "$tokens" -d "$depth" -r 1 --no-warmup --progress -v -o json \
