@@ -1,6 +1,6 @@
 # Set up the inference host
 
-The tested host has an RX 7800 XT (gfx1101, 16 GiB VRAM), a Ryzen 5 5500GT, 16 GiB system RAM and a local SSD. The server executable is from [llama.cpp at 1579b02](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The deployed Vulkan library is from [d4e7672](https://github.com/lambda-symbolics/llama.cpp/tree/d4e76724588f2e44329349a08e474b9ada1af46b), and the server implementation is from [692c855](https://github.com/lambda-symbolics/llama.cpp/tree/692c855ab47b1e690d7756c7d0ab4cd65dd32cc8).
+The tested host has an RX 7800 XT (gfx1101, 16 GiB VRAM), a Ryzen 5 5500GT, 16 GiB system RAM and a local SSD. The server executable is from [llama.cpp at 1579b02](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The deployed Vulkan library is from [23527db](https://github.com/lambda-symbolics/llama.cpp/commit/23527db). The server implementation is from [692c855](https://github.com/lambda-symbolics/llama.cpp/tree/692c855ab47b1e690d7756c7d0ab4cd65dd32cc8).
 
 The tested package versions are in [artix-packages.txt](configs/artix-packages.txt). This guide starts from Artix with s6 installed. Install `wireguard-tools` and `wireguard-s6`. Provision your tunnel with your own keys and peers. The packaged `wireguard` service reads `WG_INTERFACE` from `/etc/s6/config/wireguard.conf` and defaults to `wg0`. Its `wg-quick` configuration belongs in `/etc/wireguard/` on the host.
 
@@ -56,6 +56,8 @@ The router preloads Qwen and allows one loaded model. The worker listens on an e
 Install the [first sparse build](SPARSE-PREFILL.md) from the stock cached router, then the [faster prefill build](PREFILL-KERNELS.md) from the sparse router. For each, set `LLAMA_URL` to your WireGuard origin and run `sh deploy-sparse.sh /absolute/path/to/that/build/bin/libggml-vulkan.so.1` with the GPU reserved. For the second switch also export `PREFILL_BUILD=d4e7672`. Keep the stock library in place. To undo the second switch, use `router-sparse-176128.conf` with the rollback steps below.
 
 From the faster prefill profile, install the [LRU prefix cache](PREFIX-CACHE.md). With the same tool-check files, set `CACHE_REV=692c855` and run `sh deploy-cache.sh /absolute/path/to/build/bin/libllama-server-impl.so`. The scripts check both model aliases and their windows, then reload Qwen. The active settings are in `configs/llama.conf`.
+
+After installing the LRU cache, install the routed and scoped FP16 Vulkan builds in that order. See [the qualification results and rollback profiles](PREFILL-KERNELS.md).
 
 ## Connect from Autolith
 

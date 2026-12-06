@@ -2,7 +2,7 @@
 
 Two people can use Qwen4-35B-A3B from separate Autolith conversations on a 16 GiB Radeon RX 7800 XT. The Artix s6 service accepts OpenAI-compatible requests over WireGuard. It runs one request at a time. Both users can use the full 176,128-token window on their respective turns.
 
-On the deployed service, Qwen processed 172,016 uncached tokens in **1m 55s**. The previous sparse build took 2m 10s on the same full-BAR host. Tuned stock Vulkan took 3m 59s in the earlier hardware configuration. With the new LRU cache, returns to the 172k and 78k histories each required 23 new prompt tokens in an isolated trial. See the [prefill measurements](PREFILL-KERNELS.md) and [prefix cache settings](PREFIX-CACHE.md).
+The Vulkan build in production processed 172,016 uncached Qwen tokens in **111 seconds** in an isolated trial. An earlier sparse build took 2m 10s on the same full-BAR host. Tuned stock Vulkan took 3m 59s in the earlier hardware configuration. Returns to the 172k and 78k histories each required 23 new prompt tokens. See the [prefill measurements](PREFILL-KERNELS.md) and [prefix cache settings](PREFIX-CACHE.md).
 
 Use `artix/qwen4-35b-a3b` in Autolith. `artix/inkling-2-mini` is the alternate. Saved prompt states have no time limit. The cache drops older entries when it needs space. Switching models unloads the previous worker and discards its cache.
 
