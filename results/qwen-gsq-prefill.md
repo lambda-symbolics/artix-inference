@@ -56,7 +56,7 @@ To repeat the profile, use the same cold fixture with `MODE=prefill PREFILL_GPU_
 
 ## Compare activation precision for the largest dense projection
 
-I tested the 12,288 × 896 × 2,048 IQ4_XS product on the pinned `72017a5` Vulkan library. The [fixture](../bench/iq4-activation-route.cpp) uses the same synthetic F32 activations in both arms. Setting the minimum activation precision to F16 disables Q8_1 conversion without changing the existing dense K flag. I verified the shader used by each arm in separate traced runs.
+I tested the 12,288 × 896 × 2,048 IQ4_XS product on the pinned `72017a5` Vulkan library. The [fixture](../bench/dense-activation-route.cpp) uses the same synthetic F32 activations in both arms. Setting the minimum activation precision to F16 disables Q8_1 conversion without changing the existing dense K flag. I verified the shader used by each arm in separate traced runs.
 
 | Activation route | Median of four block medians | Relative RMS error against CPU |
 | --- | ---: | ---: |
@@ -68,10 +68,21 @@ I checked 928 sampled outputs against double-precision dot products of the dequa
 To reproduce the fixture, set `GGML_INCLUDE` to the GGML include directory for the build and `GGML_LIB` to the directory of the matching core libraries. Set `VULKAN_DSO` to the absolute path of the Vulkan library and include both library directories in `LD_LIBRARY_PATH`. Select one Vulkan device and run the fixture during an exclusive test window:
 
 ```sh
-c++ -std=c++17 -O3 -I "$GGML_INCLUDE" bench/iq4-activation-route.cpp \
-    -L "$GGML_LIB" -lggml -lggml-base "$VULKAN_DSO" -o iq4-activation-route
-./iq4-activation-route pair
+c++ -std=c++17 -O3 -I "$GGML_INCLUDE" bench/dense-activation-route.cpp \
+    -L "$GGML_LIB" -lggml -lggml-base "$VULKAN_DSO" -o dense-activation-route
+./dense-activation-route iq4 pair
 for route in default min-f16; do
-    GGML_VK_PIPELINE_STATS=matmul_iq4_xs ./iq4-activation-route "$route"
+    GGML_VK_PIPELINE_STATS=matmul ./dense-activation-route iq4 "$route"
 done
 ```
+
+## Compare activation precision for the Q8_0 hyper-connection projections
+
+I used the same fixture and pinned Vulkan library for both Q8_0 shapes. I verified the `matmul_q8_0_q8_1_2` shader in the default arm and `matmul_quant_f16_f16acc_aligned_2` in the F16 arm. Both arms passed the 928-output CPU check for both shapes.
+
+| Projection (M × N × K) | Q8_1 wall time | F16 wall time | Q8_1 RMS error | F16 RMS error |
+| --- | ---: | ---: | ---: | ---: |
+| 260 × 896 × 8,192 (`q8-down`) | 0.3007 ms | 0.3677 ms | 0.3813% | 0.6347% |
+| 8,192 × 896 × 256 (`q8-up`) | 0.4898 ms | 0.3027 ms | 0.3884% | 0.1792% |
+
+The table gives the median of four block medians for each arm. The Q8_1 arm of the down projection took 0.5200 ms in the first block and 0.3004–0.3008 ms in the other three. The F16 arm of the up projection was faster in all four blocks. These are isolated wall times. The exact model profile gives 0.244 ms of GPU time per group for the up projection. The profile does not include the shader name, so it cannot establish that the model uses the same route as the fixture. I kept the production configuration.

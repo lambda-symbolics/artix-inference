@@ -14,11 +14,14 @@
 #include <vector>
 
 namespace {
-constexpr int m = 12288;
-constexpr int n = 896;
-constexpr int k = 2048;
+struct shape {
+    ggml_type weight_type;
+    int m;
+    int n;
+    int k;
+};
+
 constexpr int repeats = 20;
-constexpr ggml_type weight_type = GGML_TYPE_IQ4_XS;
 
 enum route { default_route, f16 };
 const char * name(route arm) { return arm == f16 ? "min-f16" : "default"; }
@@ -36,15 +39,16 @@ float sample(uint32_t & state) {
     return (static_cast<int>(state >> 16) - 32768) / 32768.0f;
 }
 
-void check(ggml_tensor * out, const std::vector<uint8_t> & weights, const std::vector<float> & activations,
-           route arm) {
+void check(shape s, ggml_tensor * out, const std::vector<uint8_t> & weights,
+           const std::vector<float> & activations, route arm) {
+    const auto [weight_type, m, n, k] = s;
     std::vector<float> actual(m * n);
     ggml_backend_tensor_get(out, actual.data(), 0, ggml_nbytes(out));
     require(std::all_of(actual.begin(), actual.end(), [](float x) { return std::isfinite(x); }),
             "The matrix product contains nonfinite values.");
     const size_t row_size = ggml_row_size(weight_type, k);
     const auto to_float = ggml_get_type_traits(weight_type)->to_float;
-    std::array<float, k> row{};
+    std::vector<float> row(k);
     double max_abs = 0;
     double error2 = 0;
     double reference2 = 0;
@@ -75,12 +79,13 @@ void compute(ggml_backend_t backend, ggml_cgraph * graph) {
     require(ggml_backend_graph_compute(backend, graph) == GGML_STATUS_SUCCESS, "The Vulkan matrix product failed.");
 }
 
-void run(ggml_backend_t backend, const char * mode) {
+void run(ggml_backend_t backend, shape s, const char * mode) {
+    const auto [weight_type, m, n, k] = s;
     auto * ctx = ggml_init({4 * ggml_tensor_overhead() + 2 * ggml_graph_overhead_custom(4, false), nullptr, true});
     require(ctx != nullptr, "Could not allocate the graph context.");
     auto * a = ggml_new_tensor_2d(ctx, weight_type, k, m);
     auto * b = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, k, n);
-    ggml_set_name(a, "synthetic-iq4-xs");
+    ggml_set_name(a, "synthetic-weights");
     ggml_set_name(b, "synthetic-f32");
     std::array<ggml_tensor *, 2> out{};
     std::array<ggml_cgraph *, 2> graphs{};
@@ -99,10 +104,11 @@ void run(ggml_backend_t backend, const char * mode) {
     require(buffer != nullptr, "Could not allocate the Vulkan tensors.");
     uint32_t state = 0x31a7a5fe;
     std::vector<float> rows(m * k);
-    std::generate(rows.begin(), rows.end(), [&] { return sample(state) / std::sqrt(static_cast<float>(k)); });
+    const float weight_scale = std::sqrt(static_cast<float>(k));
+    std::generate(rows.begin(), rows.end(), [&] { return sample(state) / weight_scale; });
     std::vector<uint8_t> weights(ggml_nbytes(a));
     require(ggml_quantize_chunk(weight_type, rows.data(), weights.data(), 0, m, k, nullptr) == weights.size(),
-            "Could not prepare the IQ4_XS weights.");
+            "Could not quantize the weights.");
     ggml_backend_tensor_set(a, weights.data(), 0, weights.size());
     std::vector<float> activations(n * k);
     std::generate(activations.begin(), activations.end(), [&] { return sample(state); });
@@ -110,7 +116,7 @@ void run(ggml_backend_t backend, const char * mode) {
     for (route arm : {default_route, f16}) {
         if (std::strcmp(mode, "pair") == 0 || std::strcmp(mode, name(arm)) == 0) {
             compute(backend, graphs[arm]);
-            check(out[arm], weights, activations, arm);
+            check(s, out[arm], weights, activations, arm);
         }
     }
     if (std::strcmp(mode, "pair") == 0) {
@@ -136,18 +142,28 @@ void run(ggml_backend_t backend, const char * mode) {
 } // namespace
 
 int main(int argc, char ** argv) {
-    if (argc != 2 || (std::strcmp(argv[1], "pair") && std::strcmp(argv[1], "default") &&
-                     std::strcmp(argv[1], "min-f16"))) {
-        std::fprintf(stderr, "Usage: %s pair|default|min-f16\n", argv[0]);
+    if (argc != 3 || (std::strcmp(argv[2], "pair") && std::strcmp(argv[2], "default") &&
+                     std::strcmp(argv[2], "min-f16"))) {
+        std::fprintf(stderr, "Usage: %s iq4|q8-down|q8-up pair|default|min-f16\n", argv[0]);
         return 2;
     }
     try {
+        shape s;
+        if (std::strcmp(argv[1], "iq4") == 0) {
+            s = {GGML_TYPE_IQ4_XS, 12288, 896, 2048};
+        } else if (std::strcmp(argv[1], "q8-down") == 0) {
+            s = {GGML_TYPE_Q8_0, 260, 896, 8192};
+        } else if (std::strcmp(argv[1], "q8-up") == 0) {
+            s = {GGML_TYPE_Q8_0, 8192, 896, 256};
+        } else {
+            throw std::runtime_error("Use iq4, q8-down or q8-up.");
+        }
         auto reg = ggml_backend_vk_reg();
         require(reg != nullptr, "Could not load the Vulkan backend.");
         require(ggml_backend_reg_dev_count(reg) == 1, "Select one Vulkan device.");
         auto backend = ggml_backend_dev_init(ggml_backend_reg_dev_get(reg, 0), nullptr);
         require(backend != nullptr, "Could not initialize the Vulkan device.");
-        run(backend, argv[1]);
+        run(backend, s, argv[2]);
         ggml_backend_free(backend);
     } catch (const std::exception & error) {
         std::fprintf(stderr, "%s\n", error.what());
