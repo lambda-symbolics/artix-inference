@@ -86,3 +86,16 @@ I used the same fixture and pinned Vulkan library for both Q8_0 shapes. I verifi
 | 8,192 × 896 × 256 (`q8-up`) | 0.4898 ms | 0.3027 ms | 0.3884% | 0.1792% |
 
 The table gives the median of four block medians for each arm. The Q8_1 arm of the down projection took 0.5200 ms in the first block and 0.3004–0.3008 ms in the other three. The F16 arm of the up projection was faster in all four blocks. These are isolated wall times. The exact model profile gives 0.244 ms of GPU time per group for the up projection. The profile does not include the shader name, so it cannot establish that the model uses the same route as the fixture. I kept the production configuration.
+
+## Replay the F16 route for the up projection
+
+I used the [same experimental Vulkan build](https://github.com/lambda-symbolics/llama.cpp/commit/1bf3ceaea36c1b829b4588f4da5d22f6f3d6bc0a) for both arms. I varied `HC_UP_F16` in `bench/tune-sparse.sh` and set `TRACE_HC_UP=1` in both arms. The override applies to the Q8_0 `hc_gate` projection at 8,192 × 896 × 256 on RDNA3. The down projection and Q8 KV cache were unchanged. The trial used 896 / 896, six batch threads and a 768-token thinking budget. I kept compact attention disabled.
+
+I verified `matmul_q8_0_q8_1_2` in the control and `matmul_quant_f16_f16acc_aligned_2` in the F16 arm. Both used one K split. The cold request used 172,016 uncached tokens. The first B request used 78,176 new tokens and 13 cached tokens. Both returns needed 23 new tokens. All four retrievals, the count from 1 to 80 and the ticket round trip passed. I verified the production worker after each arm.
+
+| Order | Activation route | Cold prefill | Cold request | Minimum free VRAM | Minimum MemAvailable |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Q8_1 control | 98.404 s | 98.614 s | 1,353 MiB | 4.77 GiB |
+| 2 | F16 | 97.498 s | 97.714 s | 1,082 MiB | 4.80 GiB |
+
+I measured 0.906 s less cold prefill and 271 MiB less free VRAM with F16 in this pair. Both arms met the 512 MiB VRAM floor and the 4 GiB MemAvailable target. I kept the production build. One pair cannot separate a change of this size from run order.
