@@ -56,6 +56,7 @@ fi
 case ${QSA_MODE:-base} in base) extra=;; early) extra=GGML_VK_TRY_EARLY_QSA=1;; direct) extra=GGML_VK_TRY_DIRECT_QSA=1;; *) exit 2;; esac
 case ${INDEXER_BT32:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_INDEXER_BT32=1";; *) exit 2;; esac
 case ${INDEXER_BT1:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_INDEXER_BT1=1";; *) exit 2;; esac
+case ${INDEXER_POOL_CELLS:-0} in 0) :;; 1) test "${INDEXER_BT1:-0}" = 1; extra="$extra GGML_VK_TRY_INDEXER_POOL_CELLS=1";; *) exit 2;; esac
 case ${TRACE_INDEXER_BT1:-0} in 0) :;; 1) extra="$extra GGML_VK_TRACE_INDEXER_BT1=1";; *) exit 2;; esac
 case ${EXPERT_BN16:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_IQ2_MMID_BN16=1";; *) exit 2;; esac
 case ${QWEN_EXPERT_BN16:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_QWEN_IQ2_MMID_BN16=1";; *) exit 2;; esac

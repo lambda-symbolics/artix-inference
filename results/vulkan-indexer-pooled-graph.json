@@ -33,6 +33,21 @@
     "pipeline": "lightning_indexer_bt1_pooled_q8_0",
     "min_free_vram_bytes": 1649385472
   },
+  "offline_decode": {
+    "prefilled_tokens": 172016,
+    "allocated_context": 172288,
+    "timed_decode_steps": 128,
+    "batch": 512,
+    "microbatch": 512,
+    "threads": 6,
+    "order": ["control", "direct", "direct", "control"],
+    "tokens_per_second": [75.867168, 78.650951, 80.309184, 75.881806],
+    "min_free_vram_bytes": [1330458624, 1317875712, 1582116864, 1366106112],
+    "mean_control_tokens_per_second": 75.874487,
+    "mean_direct_tokens_per_second": 79.480068,
+    "gain_percent": 4.752,
+    "route_verified_in_all_arms": true
+  },
   "restored_worker_and_both_libraries_verified": true,
   "deployed": false
 }
