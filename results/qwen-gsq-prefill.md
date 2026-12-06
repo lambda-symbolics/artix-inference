@@ -116,3 +116,14 @@ I compared the tournament path with the [existing radix kernel](https://github.c
 The ranges span two block medians per route. I timed 21 synchronized graphs per block after four warmups. The [fixture](../bench/pool-topk-route.cpp) checked all 896 rows at each width against CPU. Both routes returned the correct scores and the same live indices for distinct scores and sparse rows. The routes chose different indices for ties at the cutoff. Each route reproduced the same set of indices on repeat. The radix path bypasses the tournament double buffer, which is 294 MiB at 42,624 columns before alignment. This is a scratch size from the source, not a measured board memory saving.
 
 Build the fixture as for `dense-activation-route.cpp` above, using the experimental Vulkan library. Run `GGML_VK_PIPELINE_STATS=topk ./pool-topk-route check` once per route. Then run `./pool-topk-route time` without tracing. Leave `GGML_VK_TRY_POOL_TOPK_RADIX` unset for the control and set it to `1` for the radix arm.
+
+### Replay the selector routes in the model
+
+I used the same Vulkan library and varied `POOL_TOPK_RADIX` at 896 / 896. I verified the radix dispatch in a separate smoke run. I disabled pipeline tracing for the timed replays and kept the F16 hyper-connection override and compact attention disabled.
+
+| Order | Selector | Cold prefill | Cold request | Minimum free VRAM | Minimum MemAvailable |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Tournament | 98.422 s | 98.612 s | 1,089 MiB | 4.78 GiB |
+| 2 | Radix | 96.141 s | 96.360 s | 1,058 MiB | 4.82 GiB |
+
+I measured 2.281 s less cold prefill (2.3%) with radix in the first pair. Minimum free VRAM was 32 MiB lower with radix in this pair. Both arms processed 172,016 uncached tokens and passed the exact retrievals. Both returns needed 23 new tokens. The count from 1 to 80 and the ticket round trip passed. I verified the restored production worker after both runs.
