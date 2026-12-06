@@ -1,0 +1,28 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "backend": "Vulkan RADV",
+  "vulkan_commit": "2d4b4f7",
+  "prompt_tokens": 131072,
+  "batch": 512,
+  "microbatch": 512,
+  "threads": 6,
+  "kv_type": "q8_0",
+  "min_free_vram_bytes": 2105081856,
+  "min_available_ram_kib": 14369716,
+  "gpu_group_us_by_leading_op": {
+    "MUL_MAT": 27946219,
+    "MUL_MAT_ID": 19697379,
+    "FLASH_ATTN_EXT": 13176251,
+    "LIGHTNING_INDEXER": 4420600,
+    "TOP_K": 2160067
+  },
+  "selected_gpu_group_us": {
+    "iq2_xs_gate_up": 12391100,
+    "q6_k_12288_512_2048": 7707320,
+    "iq2_s_gate_up": 5322040,
+    "q6_k_512_512_2048_pair_and_iq2_s_down": 5271300,
+    "q6_k_2048_512_4096": 4059200,
+    "q5_k_260_512_8192": 3196770,
+    "q5_k_8192_512_256": 2213780
+  }
+}

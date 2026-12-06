@@ -46,6 +46,8 @@ We timed GPU operation groups during separate 32,768- and 131,072-token prefills
 
 We repeated the 131,072-token profile with early QSA and BT32 (`d4e7672`). The shares were 34.10% for groups starting with `MUL_MAT`, 23.82% for `MUL_MAT_ID`, 14.87% for `FLASH_ATTN_EXT` and 4.97% for `LIGHTNING_INDEXER`. The largest single label was a pair of routed IQ2_XS gate/up projections at 13.39s of summed GPU time; the largest dense shape was Q6_K (12,288 × 512 × 2,048) at 7.68s. The total was 88.57s of GPU group time inside a 100.66s instrumented benchmark. See the [refreshed 128k profile](results/prefill-128k-gpu-us.tsv).
 
+I profiled the deployed `2d4b4f7` build at the same prompt length. Dense matrix multiplication accounted for 27.95s of summed GPU time, routed expert multiplication for 19.70s, and attention for 13.18s. The largest dense projection still took 7.71s. The Q6_K (512 × 512 × 2,048) projection also appears in several groups with routed output projections. See [the group timings](results/vulkan-prefill-bt1-profile.json).
+
 ## Reproduce a tuning arm
 
 Use the root-owned scripts from this checkout on the Artix machine with the deployed sparse router already running. Reserve both users' slot for the full sequence. `bench/tune-sparse.sh` takes the nonblocking GPU lock, checks the model-scoped counters and restores the supervised service after each worker trial. The local profile script must be readable by `llama-svc`. For `prefill`, first generate the two ledgers with `sh bench/long-chats.sh --prepare` on the client and copy `B.json` to the host.
