@@ -62,7 +62,7 @@ I profiled the deployed `2d4b4f7` build at the same prompt length. Dense matrix 
 
 At 172,016 tokens, I measured 76.93 tokens/s with staged FP32 keys and 81.45 tokens/s with direct Q8 keys. The timed count produced 371 tokens in both arms. The cold request took 111.08s and 111.37s respectively. Both alternating returns used 23 new tokens. All five answers and the sandboxed ticket matched in both arms. See the [service replay](results/vulkan-indexer-pooled-service.json) and the [offline decode comparison](results/vulkan-indexer-pooled-graph.json).
 
-The `router-lru-indexer-pooled-176128` preset uses Vulkan `72017a5` and cache library `692c855`. The `router-lru-indexer-bt1-176128` preset is the rollback. I checked both one-slot aliases at 176,128 tokens, the sandboxed ticket and the WireGuard listener after rollout.
+The `router-lru-indexer-pooled-176128` profile uses Vulkan `72017a5` and cache library `692c855`. When I first deployed it, I checked both one-slot aliases at 176,128 tokens, the sandboxed ticket and the WireGuard listener. Use that profile to roll back the [radix and F16 hyper-connection deployment](results/qwen-gsq-prefill.md#deploy-the-combined-build).
 
 ## Sparse Q8 decode splits
 

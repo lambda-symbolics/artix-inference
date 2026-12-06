@@ -1,6 +1,6 @@
 # Set up the inference host
 
-The tested host has an RX 7800 XT (gfx1101, 16 GiB VRAM), a Ryzen 5 5500GT, 16 GiB system RAM and a local SSD. The server executable is from [llama.cpp at 1579b02](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The deployed Vulkan library is from [72017a5](https://github.com/lambda-symbolics/llama.cpp/commit/72017a5). The server implementation is from [692c855](https://github.com/lambda-symbolics/llama.cpp/tree/692c855ab47b1e690d7756c7d0ab4cd65dd32cc8).
+The tested host has an RX 7800 XT (gfx1101, 16 GiB VRAM), a Ryzen 5 5500GT, 16 GiB system RAM and a local SSD. The server executable is from [llama.cpp at 1579b02](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The deployed Vulkan library is from [c4e00d0](https://github.com/lambda-symbolics/llama.cpp/commit/c4e00d0917dc7b3cd79e81dd3f39d7b502388a64). The server implementation is from [692c855](https://github.com/lambda-symbolics/llama.cpp/tree/692c855ab47b1e690d7756c7d0ab4cd65dd32cc8).
 
 The tested package versions are in [artix-packages.txt](configs/artix-packages.txt). This guide starts from Artix with s6 installed. Install `wireguard-tools` and `wireguard-s6`. Provision your tunnel with your own keys and peers. The packaged `wireguard` service reads `WG_INTERFACE` from `/etc/s6/config/wireguard.conf` and defaults to `wg0`. Its `wg-quick` configuration belongs in `/etc/wireguard/` on the host.
 
@@ -74,6 +74,24 @@ To roll back GSQ-RCO after a successful deployment, take `/var/lib/llama/benchma
 To undo just the move from 768 to 896, use the same lock and idle check. Restore `before.ini` from the directory printed by the batch rollout. After restarting `llama-srv`, check for `--batch-size 768`, `--ubatch-size 768` and `--reasoning-budget 768` in the Qwen worker.
 
 To remove the default reasoning budget without switching decoders, use the same lock and idle check. Remove `reasoning-budget = 768` from the `[qwen4-35b-a3b]` section of the preset. Restart `llama-srv` and repeat the peer checks below.
+
+## Switch to radix top-k and F16 hyper-connection up
+
+Start from the pooled `72017a5` router and the GSQ-RCO preset at 896 / 896. Reserve the service for the full check. As root on Artix, set `LLAMA_URL` to the WireGuard origin and `A` and `B` to the absolute paths of the qualified replay fixtures. Run:
+
+```sh
+sh deploy-radix-hc.sh deploy /absolute/path/to/libggml-vulkan.so.1
+```
+
+Use the qualified library from [c4e00d0](https://github.com/lambda-symbolics/llama.cpp/commit/c4e00d0917dc7b3cd79e81dd3f39d7b502388a64). The script checks the hashes of the library, the pooled profile, the preset and the replay inputs. It saves the previous router file as `before.conf` in the printed private directory. The model preset and cache library are unchanged. The two aliases share the new runtime library.
+
+To restore the pooled profile, reserve the service and run the following command as root with the same `LLAMA_URL`:
+
+```sh
+sh deploy-radix-hc.sh rollback
+```
+
+Both commands take the GPU lock, verify that the loaded worker is idle before stopping the service, and verify the worker after the restart. The restart clears warm prompt state. If the deployment check fails while the server is busy, the next start uses the saved profile. Verify the live worker before assuming that the rollback took effect.
 
 ## Connect from Autolith
 

@@ -1,6 +1,6 @@
 # Cold prefill for 172,016 tokens on GSQ-RCO
 
-The fixture starts with zero cached tokens. The worker uses one 176,128-token slot, Q8 KV, Vulkan `72017a5` and cache `692c855`.
+The fixture starts with zero cached tokens. For the batch comparison I used one 176,128-token slot, Q8 KV, Vulkan `72017a5` and cache `692c855`.
 
 | Batch / microbatch | Run | Thinking budget | Cold prefill | Cold request | Minimum free VRAM | Minimum MemAvailable |
 | --- | --- | ---: | ---: | ---: | ---: | ---: |
@@ -142,3 +142,16 @@ I tested both overrides in the [same Vulkan build](https://github.com/lambda-sym
 | 2 | Both enabled | 94.838 s | 95.034 s | 1,047 MiB | 4.81 GiB |
 
 I measured a reduction of 3.623 s (3.68%) in this pair. Both runs processed 172,016 uncached tokens and passed the exact retrievals. Both returns needed 23 new tokens in each run. The count from 1 to 80 and the ticket round trip passed. I verified the restored production worker after both runs. The combined run was 4.838 s above the 90 s target.
+
+## Deploy the combined build
+
+I deployed Vulkan `c4e00d0` as `router-lru-radix-hc-176128`. I kept cache `692c855` and the GSQ-RCO preset at 896 / 896. I verified one 176,128-token slot for each alias and checked the WireGuard listener.
+
+| Live Vulkan build | Uncached tokens | Cold prefill | Cold request | Minimum free VRAM | Minimum MemAvailable |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `72017a5` | 172,016 | 98.382346 s | 98.603528 s | 1,089 MiB | 4.720 GiB |
+| `c4e00d0` | 172,016 | 94.579271 s | 94.801092 s | 1,353 MiB | 4.797 GiB |
+
+I measured 3.803 s less prefill than in the previous live run. This was 4.579 s above the 90 s target. All four alternating retrievals were exact. The two returns each needed 23 new tokens and took 1.754 s and 1.468 s over HTTP. The count from 1 to 80 and the ticket round trip passed. I also checked a short Inkling chat before loading Qwen for the cold replay.
+
+The selectors can choose different indices for equal scores at the cutoff. The replay does not establish how often those ties occur in real requests. See [the deployment and rollback commands](../SETUP.md#switch-to-radix-top-k-and-f16-hyper-connection-up).
