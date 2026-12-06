@@ -95,3 +95,5 @@ VULKAN_LIB=/usr/local/lib/llama-rdna3-d4e7672 GGML_VK_TRY_EARLY_QSA=1 \
 ```
 
 `EXTRA_MIB` is the allowance for board memory missing from the fit estimate. Measure it on your card. The planner ignores other graphics users. The timing runs used the desktop's normal clocks, without changing the power cap.
+
+For the 172,016-token replay, use `MODE=full` with `bench/full-window.pl` and the two synthetic ledgers. Set `TOOL_CLIENT` to `bench/ticket-roundtrip.pl` and `TOOL_FIXTURE` to the ticket request. Run `perl bench/check-full-window.pl TRIAL_DIRECTORY` on the saved results. Check the memory samples and production restoration separately.
