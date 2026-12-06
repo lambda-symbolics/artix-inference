@@ -69,3 +69,9 @@ We also [timed the stages in Qwen](https://github.com/lambda-symbolics/llama.cpp
 We [sampled Qwen](bench/qwen-routing-overlap.md) on public source code and prose. At 131,072 tokens, 39 routed layers required 14,715 expert tiles at width 16 and 8,730 at width 64. One expert received 492 of the 512 tokens in one layer. This skew could explain why smaller tiles did not help across the whole model. The isolated tile fixture used about 16 assignments per expert on average.
 
 At that depth, groups of 4, 8 and 16 adjacent queries had 1.84, 2.49 and 3.40 selections per distinct pool, respectively. At 16,384 tokens, the same ratios were 2.76, 4.57 and 7.41. These are bounds on reuse of selected pools in this corpus. They do not measure memory traffic or kernel speed. See [the counts at all four depths](results/qwen-routing-overlap.json).
+
+## Skip inactive routed IQ2 fragments
+
+The [shader patch](https://github.com/lambda-symbolics/llama.cpp/commit/712bcab) skips column fragments that contain no routed tokens. Both arms passed the CPU checks and used the same 64×64 tile and F16 accumulator. In the single-projection fixture, elapsed time fell by 12% for IQ2_XS and 7% for IQ2_S. The paired gate and up graphs took 1–2.4% less time, including SwiGLU.
+
+Four fresh prefills at 78,189 uncached tokens took 47.241s and 47.272s on the control, and 46.045s and 46.031s on the candidate. The mean fell by 2.6%. See [the timings](results/expert-iq2-active-fragments.json).

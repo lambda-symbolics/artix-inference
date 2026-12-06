@@ -1,0 +1,34 @@
+{
+  "patch": "712bcab",
+  "matched_control": "beb86ce",
+  "device": "RX 7800 XT (RADV NAVI32)",
+  "candidate_library_sha256": "7a966ff52fd7e1ef94ef94c528a418cfcc4d0007aadb6ef82dd0ec737b1e3442",
+  "spirv_modules_validated": 599,
+  "spirv_modules_changed": 8,
+  "tile": [64, 64],
+  "accumulator": "f16",
+  "cpu_reference_checks_per_arm": {"exact": 2, "ragged": 4, "paired": 4},
+  "order": ["control", "candidate", "candidate", "control"],
+  "single_projection_us": {
+    "iq2_xs": [1175.87, 1029.52, 1024.94, 1153.58],
+    "iq2_s": [1284.76, 1185.89, 1182.75, 1261.56]
+  },
+  "paired_projection_and_swiglu_us": {
+    "iq2_xs_separate": [2906.30, 2838.96, 2839.73, 2892.03],
+    "iq2_xs_packed": [2891.12, 2818.59, 2821.01, 2884.55],
+    "iq2_s_separate": [2952.75, 2911.78, 2919.77, 2957.65],
+    "iq2_s_packed": [2936.77, 2900.41, 2904.08, 2945.34]
+  },
+  "screen": {
+    "context": 176128,
+    "batch": 512,
+    "ubatch": 512,
+    "prompt_tokens": 78189,
+    "cached_tokens": 0,
+    "cold_prefill_s": [47.240824, 46.044938, 46.031223, 47.272285],
+    "peak_board_vram_bytes": [15271497728, 15423541248, 15271497728, 15291420672],
+    "minimum_available_host_kib": [14123260, 14137496, 14136444, 14132752],
+    "exact_answer": true,
+    "supervised_qwen_restored": true
+  }
+}
