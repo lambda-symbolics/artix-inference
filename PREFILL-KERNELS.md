@@ -93,3 +93,7 @@ Setting `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT` left the largest Q6 projection on 
 The [scoped Vulkan patch](https://github.com/lambda-symbolics/llama.cpp/commit/23527db) uses FP16 activations for those two winning shapes on RDNA3. Eight CPU comparisons passed, including the two unmodified shapes. Four fresh runs at 78,189 uncached tokens took 46.040s and 46.059s on the control, and 45.207s and 45.231s on the candidate. The mean fell by 1.8%. See [the timings](results/dense-f16-prefill.json).
 
 At 172,016 uncached tokens the control took 112.843s and the candidate took 110.811s. Both arms passed retrieval, the count and the tool round trip. The count decoded at 70.9 and 70.8 tokens/s, respectively. The candidate generated 31 more tokens for the count, so its wall time was longer. I deployed `23527db` after the paired run. Both aliases passed at 176,128 tokens with one slot each. To roll back, use `router-lru-routed-176128`.
+
+## Measure single-token decode at depth
+
+I used `llama-bench` on `712bcab` to time 128 single-token steps after untimed prefill. Throughput fell from 97.8 tokens/s at 4,096 tokens to 74.3 at 131,072 and 69.3 at 172,016. A separate GPU profile covered 32 decode steps at each of the shortest and longest depths. At 172,016 tokens the largest group was the lightning indexer at 2.25ms per step of instrumented GPU time. The large Q6_K projection took 1.19ms per step. These group timings do not measure changes in wall time. See [the timings](results/vulkan-decode.json).

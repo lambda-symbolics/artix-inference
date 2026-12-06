@@ -1,0 +1,20 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "backend": "Vulkan RADV",
+  "vulkan_commit": "712bcab",
+  "model": "Qwen4-35B-A3B AD IQ2_XS PLE",
+  "kv_type": "q8_0",
+  "timed_decode": [
+    {"prefilled_tokens": 4096, "allocated_context": 4352, "steps": 128, "tokens_s": 97.755870, "min_free_vram_bytes": 4330160128},
+    {"prefilled_tokens": 131072, "allocated_context": 131328, "steps": 128, "tokens_s": 74.312447, "min_free_vram_bytes": 2308325376},
+    {"prefilled_tokens": 172016, "allocated_context": 172288, "steps": 128, "tokens_s": 69.285912, "min_free_vram_bytes": 1379733504}
+  ],
+  "profile": {
+    "steps": 32,
+    "long_prefilled_tokens": 172016,
+    "indexer_gpu_ms": 72.06408,
+    "bf16_projection_and_row_ops_gpu_ms": 40.60332,
+    "q6_k_12288_1_2048_gpu_ms": 38.15768,
+    "iq2_xs_gate_up_gpu_ms": 19.83828
+  }
+}
