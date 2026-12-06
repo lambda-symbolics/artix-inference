@@ -53,10 +53,11 @@ sub exact_answer {
 }
 
 my %base = (model => $model, reasoning_effort => 'low', seed => 431, max_tokens => 1024);
-my @budgets = (undef, 64, 128);
 my $mode = shift // '';
-die "Usage: $0 answers|ticket\n" unless $mode eq 'answers' || $mode eq 'ticket';
-my $baseline_passed = 1;
+die "Usage: $0 answers|ticket [default|BUDGET ...]\n"
+    unless $mode =~ /\A(?:answers|ticket)\z/ && !grep { !/\A(?:default|[1-9][0-9]{0,3})\z/ } @ARGV;
+my @budgets = @ARGV ? map { $_ eq 'default' ? undef : 0 + $_ } @ARGV : (undef, 64, 128);
+my $passed = 1;
 
 if ($mode eq 'answers') {
     my @cases = (
@@ -70,7 +71,7 @@ if ($mode eq 'answers') {
             $request{reasoning_budget_tokens} = $budget if defined $budget;
             my ($choice, $stats) = turn(\%request);
             my $ok = exact_answer($choice, $answer);
-            $baseline_passed &&= $ok unless defined $budget;
+            $passed &&= $ok;
             print $json->encode({test => $name, budget => $budget, %$stats,
                 exact => $ok ? JSON::PP::true : JSON::PP::false}), "\n";
         }
@@ -101,9 +102,9 @@ if ($mode eq 'answers') {
                     && ($last->{message}{content} // '') =~ /\bsilverwillow\b/i;
             }
         }
-        $baseline_passed &&= $ok unless defined $budget;
+        $passed &&= $ok;
         print $json->encode({test => 'ticket', budget => $budget, call => $call_stats, answer => $last_stats,
             exact => $ok ? JSON::PP::true : JSON::PP::false}), "\n";
     }
 }
-exit($baseline_passed ? 0 : 1);
+exit($passed ? 0 : 1);

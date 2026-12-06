@@ -7,7 +7,7 @@ perl bench/qwen-thinking-budget.pl answers
 perl bench/qwen-thinking-budget.pl ticket
 ```
 
-The budget is set with `reasoning_budget_tokens`. Remove that field to use the uncapped Qwen preset. The reasoning counts below come from tokenizing `reasoning_content` again. The completion counts come from server usage and include the final answer or tool call.
+Set the budget for a request with `reasoning_budget_tokens`. Omit that field to use the alias default. The reasoning counts below come from tokenizing `reasoning_content` again. The completion counts come from server usage and include the final answer or tool call.
 
 | Request | Budget | Reasoning text tokens | Completion tokens | Correct |
 | --- | ---: | ---: | ---: | --- |
@@ -21,4 +21,10 @@ The budget is set with `reasoning_budget_tokens`. Remove that field to use the u
 
 All replies ended with the expected `stop` or `tool_calls`. The budget shortened reasoning on arithmetic. Retrieval and ticket reasoning finished before the budget was reached. In an earlier, harder arithmetic probe, the 32-token budget cut reasoning text from 340 to 32 tokens. Completion usage rose from 439 to 620 tokens. Both answers failed the exact check in that probe.
 
-Use these results for request-level tests. The synthetic prompts did not reproduce a long loop. They do not establish that a default budget preserves full-window answers or longer tool workflows. I left the server preset and Autolith effort unchanged.
+Qwen used an uncapped default for these probes. The synthetic prompts did not reproduce a long loop.
+
+## Check a 512-token budget
+
+On the uncapped worker, I compared ordinary requests with requests that set a budget of 512. A synthetic arithmetic prompt that asked for twelve checks went from 1,026 to 512 reasoning text tokens and from 1,889 to 1,234 completion tokens. Both replies failed the exact final-answer check. This measured the cutoff, not answer quality.
+
+The short retrieval and the ticket round trip passed in both arms. One short arithmetic pair differed in answer format even though neither reply reached the cap. On a repeat, the uncapped request reproduced the format failure.
