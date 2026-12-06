@@ -1,6 +1,6 @@
 # Set up the inference host
 
-The tested host has an RX 7800 XT (gfx1101, 16 GiB VRAM), a Ryzen 5 5500GT, 16 GiB system RAM and a local SSD. The server executable is from [llama.cpp at 1579b02](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The deployed Vulkan library is from [23527db](https://github.com/lambda-symbolics/llama.cpp/commit/23527db). The server implementation is from [692c855](https://github.com/lambda-symbolics/llama.cpp/tree/692c855ab47b1e690d7756c7d0ab4cd65dd32cc8).
+The tested host has an RX 7800 XT (gfx1101, 16 GiB VRAM), a Ryzen 5 5500GT, 16 GiB system RAM and a local SSD. The server executable is from [llama.cpp at 1579b02](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The deployed Vulkan library is from [72017a5](https://github.com/lambda-symbolics/llama.cpp/commit/72017a5). The server implementation is from [692c855](https://github.com/lambda-symbolics/llama.cpp/tree/692c855ab47b1e690d7756c7d0ab4cd65dd32cc8).
 
 The tested package versions are in [artix-packages.txt](configs/artix-packages.txt). This guide starts from Artix with s6 installed. Install `wireguard-tools` and `wireguard-s6`. Provision your tunnel with your own keys and peers. The packaged `wireguard` service reads `WG_INTERFACE` from `/etc/s6/config/wireguard.conf` and defaults to `wg0`. Its `wg-quick` configuration belongs in `/etc/wireguard/` on the host.
 
@@ -25,9 +25,9 @@ sudo ldconfig
 
 ## Install the weights
 
-Use the filenames and parent directories in [the active preset](configs/models-lru-176128.ini). Download both Qwen files from `split-ple/AD-IQ2_XS/` in [AtomicChat/Qwen4-35B-A3B-GGUF](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-GGUF/tree/0e9b4ef1e8e09de0072a0c64200ae88d24c500cb/split-ple/AD-IQ2_XS). Keep them in the same directory and pass shard 1 to the server. The decoder runs on the GPU. The per-layer token embedding table (PLE) is memory-mapped on the host. Do not lock the entire table in RAM.
+The primary Qwen preset uses [GSQ-RCO IQ2_S](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/e16ce2d2a5dd6d30fbb0b65b53b98043a484ffce). Keep [AtomicChat AD-IQ2_XS](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-GGUF/tree/0e9b4ef1e8e09de0072a0c64200ae88d24c500cb/split-ple/AD-IQ2_XS) for rollback. Both decoders use the same CPU-mapped Q4_0 n-gram shard from AtomicChat. The decoder runs on the GPU. Do not lock the entire n-gram table in RAM.
 
-From this repository run `sh fetch-models.sh /var/lib/llama/models` with an account that can write there. Allow at least 38 GB for the two Qwen shards and the Inkling file. Compare the three files with [SHA256SUMS](SHA256SUMS). The downloader verifies these hashes before renaming a partial download. The [pinned Inkling file](https://huggingface.co/Xylolabs/Inkling-2-Mini-GGUF/tree/1af1385313b9c9abf93ad7b69a29508575122390) is 13,631,727,584 bytes.
+Run `sh fetch-models.sh /var/lib/llama/models` with an account that can write there. Allow at least 52 GB for both Qwen decoders, the shared table, and Inkling. The script checks [SHA256SUMS](SHA256SUMS) before renaming a partial download. It links the n-gram shard into the GSQ-RCO directory under the basename expected by the loader.
 
 ## Install the s6 services
 
@@ -58,6 +58,18 @@ Install the [first sparse build](SPARSE-PREFILL.md) from the stock cached router
 From the faster prefill profile, install the [LRU prefix cache](PREFIX-CACHE.md). With the same tool-check files, set `CACHE_REV=692c855` and run `sh deploy-cache.sh /absolute/path/to/build/bin/libllama-server-impl.so`. The scripts check both model aliases and their windows, then reload Qwen. The active settings are in `configs/llama.conf`.
 
 After installing the LRU cache, install the routed and scoped FP16 Vulkan builds in that order. See [the qualification results and rollback profiles](PREFILL-KERNELS.md).
+
+## Switch Qwen to GSQ-RCO
+
+Start from the pooled 72017a5 router and the AtomicChat preset at batch and microbatch 512. Set `A` and `B` to the absolute paths of the qualified full-window fixtures and set `LLAMA_URL` to the WireGuard origin. As root on Artix, run:
+
+```sh
+sh deploy-gsq.sh configs/models-lru-176128.ini 768
+```
+
+The script takes the GPU lock, checks that the worker is idle, and changes the Qwen decoder and batch sizes. It saves the previous preset as `atomic.ini` in the printed deployment directory and restores that preset if qualification fails. See the [isolated and live replay results](results/qwen-gsq-rollout.json).
+
+To roll back GSQ-RCO after a successful deployment, take `/var/lib/llama/benchmarks/gpu.lock` with `flock -n` and hold it through the verification. Check that the Qwen worker reports exactly one processing counter and one deferred counter, both zero, using `/metrics?model=qwen4-35b-a3b&autoload=false`. Stop `llama-srv`, install the saved `atomic.ini` as `/etc/s6/config/llama-profiles/models-lru-176128.ini` with mode 0644, and restart `llama-srv`. Keep the pooled router profile. Verify the AtomicChat decoder in the worker maps, then repeat the peer checks below and send a short Qwen chat.
 
 ## Connect from Autolith
 

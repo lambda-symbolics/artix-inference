@@ -1,0 +1,33 @@
+{
+  "model": "GSQ-RCO IQ2_S",
+  "decoder_sha256": "69d0b85a261668d35177ec19c25cbbc813554febd217c8245ae47c21ed9f03e3",
+  "vulkan_commit": "72017a5",
+  "cache_commit": "692c855",
+  "context": 176128,
+  "slots": 1,
+  "kv_type": "q8_0",
+  "shared_ngram_type": "q4_0",
+  "cold_new_tokens": 172016,
+  "cold_cached_tokens": 0,
+  "isolated_trial_order": [768, 512],
+  "isolated_trials": [
+    {"batch": 768, "ubatch": 768, "cold_prefill_ms": 104268.878, "b_prefill_ms": 43384.780, "count_tokens_per_second": 82.9080, "count_generated_tokens": 328, "min_free_vram_bytes": 1190285312, "min_available_host_kib": 5042676},
+    {"batch": 512, "ubatch": 512, "cold_prefill_ms": 113388.844, "b_prefill_ms": 47818.969, "count_tokens_per_second": 83.0749, "count_generated_tokens": 330, "min_free_vram_bytes": 1617747968, "min_available_host_kib": 5086300}
+  ],
+  "live": {
+    "batch": 768,
+    "ubatch": 768,
+    "cold_prefill_ms": 104269.017,
+    "cold_wall_s": 104.472878,
+    "b_prefill_ms": 43547.752,
+    "count_tokens_per_second": 79.0930,
+    "count_generated_tokens": 330,
+    "min_free_vram_bytes": 1512419328,
+    "min_available_host_kib": 4991180,
+    "both_aliases_verified": true,
+    "qwen_sampler_defaults_verified": true,
+    "wireguard_only_external_listener_verified": true
+  },
+  "return_new_tokens": [23, 23],
+  "exact_retrieval_count_and_ticket_passed_in_all_arms": true
+}
