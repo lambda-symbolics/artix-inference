@@ -5,7 +5,7 @@ umask 077
 : "${LLAMA_URL:?WireGuard origin}" "${A:?absolute A.json path}" "${B:?absolute B.json path}"
 candidate=$(realpath "${1:?qualified preset}")
 batch=${2:?qualified Qwen batch size}
-case $batch in 512|640|768) ;; *) exit 2 ;; esac
+case $batch in 512|640|768|896) ;; *) exit 2 ;; esac
 bench=$(CDPATH= cd -- "$(dirname -- "$0")/bench" && pwd)
 case $LLAMA_URL in http://*:8080) ;; *) exit 2 ;; esac
 wg=${LLAMA_URL#http://}
@@ -65,7 +65,7 @@ sampler=
 get() { curl --noproxy '*' -fsS --max-time 5 "$LLAMA_URL/$1" 9>&-; }
 idle() {
     get "metrics?model=$m&autoload=false" >"$d/metrics" &&
-    awk '$1=="llamacpp:requests_processing"||$1=="llamacpp:requests_deferred"{seen[$1]++;if($2!=0)bad=1} END{exit (bad || seen["llamacpp:requests_processing"]!=1 || seen["llamacpp:requests_deferred"]!=1)}' "$d/metrics"
+    awk '$1=="llamacpp:requests_processing"||$1=="llamacpp:requests_deferred"{seen[$1]++;if($2!="0")bad=1} END{exit (bad || seen["llamacpp:requests_processing"]!=1 || seen["llamacpp:requests_deferred"]!=1)}' "$d/metrics"
 }
 check_worker() {
     get "props?model=$1&autoload=false" >"$d/props.json" &&
@@ -78,17 +78,18 @@ check_worker() {
     worker=$(pgrep -u llama-svc -P "$(s6-svstat -o pid "$service")" -x llama-server) &&
     awk -v vk="$vk" -v cache="$cache" -v model="$2" '$NF==vk{v=1} $NF==cache{c=1} $NF==model{m=1} END{exit !(v&&c&&m)}' "/proc/$worker/maps" &&
     tr '\000' '\n' <"/proc/$worker/cmdline" >"$d/$1.args" &&
-    awk -v b="$3" -v u="$4" -v v="$5" '
+    awk -v b="$3" -v u="$4" -v v="$5" -v budget="${6:-}" '
         p=="--batch-size"||p=="-b" {batch=$0}
         p=="--ubatch-size"||p=="-ub" {ub=$0}
         p=="--cache-type-k"||p=="-ctk" {k=$0}
         p=="--cache-type-v"||p=="-ctv" {val=$0}
+        p=="--reasoning-budget" {reasoning=$0}
         {p=$0}
-        END {exit !(batch==b && ub==u && k=="q8_0" && val==v)}' "$d/$1.args"
+        END {exit !(batch==b && ub==u && k=="q8_0" && val==v && (budget=="" || reasoning==budget))}' "$d/$1.args"
 }
 ready() {
     for i in $(seq 1 60); do
-        if idle 2>/dev/null; then check_worker "$m" "$1" "$2" "$2" q8_0; return $?; fi
+        if idle 2>/dev/null; then check_worker "$m" "$1" "$2" "$2" q8_0 "${3:-}"; return $?; fi
         sleep 1
     done
     return 1
@@ -109,7 +110,11 @@ rollback() {
     rc=$?
     trap - EXIT INT TERM HUP
     stop_sampler
-    s6 live stop -t 60000 llama-srv 9>&- && activate "$d/atomic.ini" && s6 live start -t 120000 llama-srv 9>&- &&
+    if test "$(s6-svstat -o up "$service")" = true; then
+        for i in $(seq 1 15); do if idle 2>/dev/null; then break; fi; sleep 1; done
+        idle && s6 live stop -t 60000 llama-srv 9>&- || { echo 'Rollback needs a verified idle worker.' >&2; exit 1; }
+    fi
+    activate "$d/atomic.ini" && s6 live start -t 120000 llama-srv 9>&- &&
         ready "$old" 512 && cmp -s "$preset" "$d/atomic.ini" && cmp -s "$conf" "$profile" || { echo 'Could not verify the AtomicChat rollback.' >&2; exit 1; }
     echo 'Verified the restored AtomicChat worker.'
     exit "$rc"
@@ -123,16 +128,16 @@ trap 'exit 1' INT TERM HUP
 s6 live stop -t 60000 llama-srv 9>&-
 activate "$d/gsq.ini"
 s6 live start -t 120000 llama-srv 9>&-
-ready "$new" "$batch"
+ready "$new" "$batch" 768
 probe inkling-2-mini
-check_worker inkling-2-mini "$inkling" 512 128 q4_0
+check_worker inkling-2-mini "$inkling" 512 128 q4_0 512
 probe "$m"
-ready "$new" "$batch"
+ready "$new" "$batch" 768
 # Start the replay with a fresh Qwen slot after the two model checks.
 idle
 s6 live stop -t 60000 llama-srv 9>&-
 s6 live start -t 120000 llama-srv 9>&-
-ready "$new" "$batch"
+ready "$new" "$batch" 768
 (
     while :; do
         used=$(cat "$card/mem_info_vram_used")
@@ -157,9 +162,16 @@ perl -MJSON::PP -ne '
     die unless defined $ids[$i] && $r->{id} eq $ids[$i] && $r->{correct} && $r->{stop} eq q(stop);
     die unless (!defined $new[$i] || $t->{prompt_n}==$new[$i]) && (!defined $cached[$i] || $t->{cache_n}==$cached[$i]);
     END {die unless $.==5}' "$d/results.jsonl"
+if test "$batch" = 896; then
+    perl -MJSON::PP -ne '
+        my $r=decode_json($_);
+        my $ms=$r->{timings}{prompt_ms}; my $wall=$r->{wall_s};
+        exit !(defined($ms) && defined($wall) && $ms<100000 && $wall<100);
+    ' "$d/results.jsonl" || { echo 'The cold prefill or request took at least 100 seconds.' >&2; exit 1; }
+fi
 awk 'NR==1||$1<v{v=$1} NR==1||$2<r{r=$2} END{if(!NR||v<536870912||r<4194304)exit 1; printf "Minimum free VRAM bytes / MemAvailable KiB: %.0f %d\n",v,r}' "$d/resources"
 ss -H -ltn 'sport = :8080' | awk -v wg="$wg" '$4==wg{n++;next} $4!="127.0.0.1:8080" && $4!="[::1]:8080"{bad=1} END{exit (bad||n!=1)}'
-ready "$new" "$batch"
+ready "$new" "$batch" 768
 cmp -s "$preset" "$d/gsq.ini"
 cmp -s "$conf" "$profile"
 cat "$d/results.jsonl" "$d/tool.json"

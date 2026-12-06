@@ -64,12 +64,14 @@ After installing the LRU cache, install the routed and scoped FP16 Vulkan builds
 Start from the pooled 72017a5 router and the uncapped AtomicChat preset at batch and microbatch 512. Set `A` and `B` to the absolute paths of the qualified full-window fixtures and set `LLAMA_URL` to the WireGuard origin. As root on Artix, run:
 
 ```sh
-sh deploy-gsq.sh configs/models-lru-176128.ini 768
+sh deploy-gsq.sh configs/models-lru-176128.ini 896
 ```
 
-The script takes the GPU lock and checks that the worker is idle. It installs the GSQ-RCO decoder, the new batch sizes and the 768-token default reasoning budget for Qwen. It saves the previous preset as `atomic.ini` in the printed deployment directory and restores that preset if qualification fails. See the [GSQ-RCO rollout](results/qwen-gsq-rollout.json) and the [reasoning budget checks](results/qwen-thinking-budget.md).
+The deployment installs the GSQ-RCO decoder and sets the Qwen batch and microbatch to 896. The default thinking budget is 768 tokens. At batch 896, both the cold prefill and the full cold request must take less than 100 seconds for the 172,016-token fixture. For rollback, use `atomic.ini` in the printed deployment directory. See the [batch results](results/qwen-gsq-prefill.md) and the [thinking budget checks](results/qwen-thinking-budget.md).
 
 To roll back GSQ-RCO after a successful deployment, take `/var/lib/llama/benchmarks/gpu.lock` with `flock -n` and hold it through the verification. Check that the Qwen worker reports exactly one processing counter and one deferred counter, both zero, using `/metrics?model=qwen4-35b-a3b&autoload=false`. Stop `llama-srv`, install the saved `atomic.ini` as `/etc/s6/config/llama-profiles/models-lru-176128.ini` with mode 0644, and restart `llama-srv`. Keep the pooled router profile. Verify the AtomicChat decoder in the worker maps, then repeat the peer checks below and send a short Qwen chat.
+
+To undo just the move from 768 to 896, use the same lock and idle check. Restore `before.ini` from the directory printed by the batch rollout. After restarting `llama-srv`, check for `--batch-size 768`, `--ubatch-size 768` and `--reasoning-budget 768` in the Qwen worker.
 
 To remove the default reasoning budget without switching decoders, use the same lock and idle check. Remove `reasoning-budget = 768` from the `[qwen4-35b-a3b]` section of the preset. Restart `llama-srv` and repeat the peer checks below.
 
