@@ -59,3 +59,5 @@ We timed the direct shader against the original F16 mask plus subgroup compactio
 | 176,128 | 1.787 ms | 0.131 ms | 13.6× |
 
 At 176,128 cells, the old path writes a 172 MiB dense mask. The direct shader replaces that intermediate with ordered rows. These are medians from 21 samples per path after warmup. They exclude attention, K/V staging and the rest of the model. We did not deploy the prototype. See [the timings](results/qsa-direct-rows.json).
+
+We also [timed the stages in Qwen](https://github.com/lambda-symbolics/llama.cpp/commit/b415877) during a 131,072-token prefill. The mask and compaction took 0.91s and 0.92s of GPU time. K/V staging took 1.45s, and sparse attention including reduction took 11.43s. These samples cover the matching sparse stages, not every attention call. The selector accounts for about 1.8s in this profile even if the cost of the new shader is ignored. Removing the dense mask could reduce memory use, but the selector alone cannot close the gap to a 75s prefill. See [the stage profile](results/qsa-stage-profile.json).

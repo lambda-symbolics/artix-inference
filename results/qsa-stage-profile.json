@@ -1,0 +1,18 @@
+{
+  "baseline": "d4e76724588f2e44329349a08e474b9ada1af46b",
+  "device": "RX 7800 XT (RADV NAVI32)",
+  "profile_library_sha256": "5e7b7f2340e26dd854180919aa3f563e7e35ec8953cc98963770969ff4fd7bc1",
+  "prompt_tokens": 131072,
+  "generated_tokens": 0,
+  "batch": 512,
+  "microbatch": 512,
+  "kv_type": "q8_0",
+  "instrumented_elapsed_s": 100.565277541,
+  "gpu_group_sum_s": 88.518079,
+  "stages": {
+    "mask": {"samples": 2530, "sum_s": 0.90821692, "max_kv_samples": 10, "max_kv_mean_ms": 0.670372},
+    "compact": {"samples": 2400, "sum_s": 0.9248524, "max_kv_samples": 10, "max_kv_mean_ms": 0.704276},
+    "kv_staging": {"samples": 2400, "sum_s": 1.44703696, "max_kv_samples": 10, "max_kv_mean_ms": 1.165484},
+    "attention": {"samples": 2400, "sum_s": 11.43310056, "max_kv_samples": 10, "max_kv_mean_ms": 4.795368}
+  }
+}
