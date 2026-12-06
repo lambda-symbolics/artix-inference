@@ -12,7 +12,7 @@ d=$(mktemp -d "$b/tune-sparse-XXXXXXXX"); cd "$d"; echo "$d ($mode, batch=$batch
 exec 9>"$b/gpu.lock"; flock -n 9
 test -r "$lib/libggml-vulkan.so.1"
 p=/etc/s6/config/llama-profiles
-known=; for conf in router-sparse-176128 router-prefill-176128 router-lru-176128 router-lru-routed-176128; do if cmp -s /etc/s6/config/llama.conf "$p/$conf.conf"; then known=$conf; break; fi; done
+known=; for conf in router-sparse-176128 router-prefill-176128 router-lru-176128 router-lru-routed-176128 router-lru-dense-f16-176128; do if cmp -s /etc/s6/config/llama.conf "$p/$conf.conf"; then known=$conf; break; fi; done
 test -n "$known" || { echo 'Unrecognized live router profile' >&2; exit 1; }
 export MESA_VK_DEVICE_SELECT='1002:747e!'
 s6-setuidgid llama-svc env LD_LIBRARY_PATH="$lib" llama-cli --list-devices > devices 2>&1
@@ -51,6 +51,8 @@ case ${INDEXER_BT32:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_INDEXER_BT32=1";;
 case ${EXPERT_BN16:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_IQ2_MMID_BN16=1";; *) exit 2;; esac
 case ${QWEN_EXPERT_BN16:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_QWEN_IQ2_MMID_BN16=1";; *) exit 2;; esac
 case ${TRACE_QWEN_MMID:-0} in 0) :;; 1) extra="$extra GGML_VK_TRACE_QWEN_MMID=1";; *) exit 2;; esac
+case ${TRACE_DENSE_K:-0} in 0) :;; 1) extra="$extra GGML_VK_TRACE_DENSE_K=1";; *) exit 2;; esac
+case ${TRY_DENSE_K_F16:-0} in 0) :;; 1) extra="$extra GGML_VK_TRY_DENSE_K_F16=1";; *) exit 2;; esac
 if test -n "${CACHE_LIB:-}"; then
     test -r "$CACHE_LIB/libllama-server-impl.so"; worker_lib=$CACHE_LIB:$worker_lib
     case ${RESERVE_MIB:?} in ''|*[!0-9]*) exit 2;; esac; test "$RESERVE_MIB" -gt 0

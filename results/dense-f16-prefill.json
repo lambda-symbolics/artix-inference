@@ -20,5 +20,22 @@
     "prefill_s": [46.039570, 45.206711, 45.231176, 46.058567],
     "peak_vram_bytes": [15272550400, 15281983488, 15419346944, 15408861184],
     "correct_retrieval": [true, true, true, true]
+  },
+  "full_window": {
+    "order": ["control", "candidate"],
+    "cold_new_tokens": 172016,
+    "cold_prefill_s": [112.843180, 110.810744],
+    "cold_wall_s": [113.206501, 111.181062],
+    "second_chat_new_tokens": 78176,
+    "second_chat_cached_tokens": 13,
+    "return_new_tokens": [23, 23],
+    "return_a_wall_s": [2.148, 2.651],
+    "return_b_wall_s": [1.308, 1.371],
+    "count_generated_tokens": [340, 371],
+    "count_decode_tokens_s": [70.931, 70.827],
+    "count_wall_s": [5.595, 6.208],
+    "peak_vram_bytes": [15483355136, 15664713728],
+    "min_mem_available_kib": [5121340, 5126724],
+    "exact_retrieval_count_and_ticket": [true, true]
   }
 }

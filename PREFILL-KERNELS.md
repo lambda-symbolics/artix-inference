@@ -91,3 +91,5 @@ Setting `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT` left the largest Q6 projection on 
 ## Use FP16 for two dense projections
 
 The [scoped Vulkan patch](https://github.com/lambda-symbolics/llama.cpp/commit/23527db) uses FP16 activations for those two winning shapes on RDNA3. Eight CPU comparisons passed, including the two unmodified shapes. Four fresh runs at 78,189 uncached tokens took 46.040s and 46.059s on the control, and 45.207s and 45.231s on the candidate. The mean fell by 1.8%. See [the timings](results/dense-f16-prefill.json).
+
+At 172,016 uncached tokens the control took 112.843s and the candidate took 110.811s. Both arms passed retrieval, the count and the tool round trip. The count decoded at 70.9 and 70.8 tokens/s, respectively. The candidate generated 31 more tokens for the count, so its wall time was longer. I deployed `23527db` after the paired run. Both aliases passed at 176,128 tokens with one slot each. To roll back, use `router-lru-routed-176128`.
