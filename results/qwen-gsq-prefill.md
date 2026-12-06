@@ -53,3 +53,25 @@ I profiled the same 172,016-token cold request on the pinned production engine a
 A group can include fused work. These shares do not attribute time to individual dispatches. The largest single label was `LIGHTNING_INDEXER`. The largest routed label was a pair of IQ2_XXS projections at 6.707 s. The largest dense label was the IQ4_XS 12,288 × 896 × 2,048 projection at 5.062 s. Dense and routed groups together account for half the summed time. Removing the mask alone cannot account for the 8.38 s still needed.
 
 To repeat the profile, use the same cold fixture with `MODE=prefill PREFILL_GPU_PROFILE=1` in [`tune-sparse.sh`](../bench/tune-sparse.sh). Run `LC_ALL=C awk -f bench/sum-vulkan-prefill.awk server.log | sort -nr` to sum microseconds and counts by group label. The raw log and reply are not needed to reproduce the table.
+
+## Compare activation precision for the largest dense projection
+
+I tested the 12,288 × 896 × 2,048 IQ4_XS product on the pinned `72017a5` Vulkan library. The [fixture](../bench/iq4-activation-route.cpp) uses the same synthetic F32 activations in both arms. Setting the minimum activation precision to F16 disables Q8_1 conversion without changing the existing dense K flag. I verified the shader used by each arm in separate traced runs.
+
+| Activation route | Median of four block medians | Relative RMS error against CPU |
+| --- | ---: | ---: |
+| Q8_1 (`matmul_iq4_xs_q8_1_2`) | 1.4146 ms | 0.3622% |
+| F16 (`matmul_iq4_xs_f16_f16acc_aligned_2`) | 1.4034 ms | 0.4566% |
+
+I checked 928 sampled outputs against double-precision dot products of the dequantized weights and the original F32 activations. I timed 20 synchronized products per block after four warmups. The eight blocks followed the order Q8_1, F16, F16, Q8_1, F16, Q8_1, Q8_1, F16. The times include activation conversion and exclude readback and tracing. The differences between blocks were larger than the difference between routes. Applying the measured difference to all 3,420 groups from the profile gives about 0.04 s. This calculation is not a full-model timing. I did not change production or run a full replay for this candidate.
+
+To reproduce the fixture, set `GGML_INCLUDE` to the GGML include directory for the build and `GGML_LIB` to the directory of the matching core libraries. Set `VULKAN_DSO` to the absolute path of the Vulkan library and include both library directories in `LD_LIBRARY_PATH`. Select one Vulkan device and run the fixture during an exclusive test window:
+
+```sh
+c++ -std=c++17 -O3 -I "$GGML_INCLUDE" bench/iq4-activation-route.cpp \
+    -L "$GGML_LIB" -lggml -lggml-base "$VULKAN_DSO" -o iq4-activation-route
+./iq4-activation-route pair
+for route in default min-f16; do
+    GGML_VK_PIPELINE_STATS=matmul_iq4_xs ./iq4-activation-route "$route"
+done
+```
