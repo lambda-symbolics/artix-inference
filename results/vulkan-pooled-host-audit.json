@@ -1,0 +1,32 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "backend": "Vulkan RADV",
+  "vulkan_commit": "72017a5",
+  "cache_commit": "692c855",
+  "kv_type": "q8_0",
+  "batch": 512,
+  "microbatch": 512,
+  "threads": 6,
+  "depth_tokens": 172016,
+  "decode_steps": 128,
+  "decode_tokens_per_second": 78.589902,
+  "pooled_decode_route_verified": true,
+  "page_cache_dropped": false,
+  "cpu_ticks_per_second": 100,
+  "min_free_vram_bytes": 1389178880,
+  "min_available_host_kib": 11085444,
+  "samples": {"load": 13, "depth": 418, "decode": 8},
+  "phase_deltas": {
+    "load": {"seconds": 3.131, "minor_faults": 281018, "major_faults": 2, "cpu_ticks": 312, "storage_bytes_read": 12288},
+    "load_depth_boundary": {"seconds": 0.262, "minor_faults": 12078, "major_faults": 78, "cpu_ticks": 26, "storage_bytes_read": 64196608},
+    "depth_including_state_snapshot": {"seconds": 109.619, "minor_faults": 3200223, "major_faults": 44298, "cpu_ticks": 6316, "storage_bytes_read": 9721417728},
+    "depth_decode_boundary": {"seconds": 0.262, "minor_faults": 20908, "major_faults": 4257, "cpu_ticks": 20, "storage_bytes_read": 1011712},
+    "decode": {"seconds": 1.831, "minor_faults": 18023, "major_faults": 4596, "cpu_ticks": 116, "storage_bytes_read": 8314880},
+    "first_to_last_sample": {"seconds": 115.105, "minor_faults": 3532250, "major_faults": 53231, "cpu_ticks": 6790, "storage_bytes_read": 9794953216}
+  },
+  "limitations": [
+    "The depth interval includes the benchmark state snapshot. The sampled decode interval includes work outside the timed generation steps.",
+    "The counters are process-wide. The read volume does not identify a file or measure time spent waiting on storage."
+  ],
+  "production_restore_verified": true
+}
