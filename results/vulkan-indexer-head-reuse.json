@@ -1,0 +1,40 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "base_commit": "72017a5",
+  "trial_commit": "1e14e03",
+  "trial_dso_sha256": "b6b58b9501fe19546ba08abd34d041e48a7b47902ac7863ef015f7db5ab1ba23",
+  "standalone_shader_sha256": "688ce5dfff85ce86cba939aecb3fc05726ae554f42fda8774fa8717978d063cc",
+  "embedded_shader_sha256": "92dea1403838a5cb77005012fa78154d4f7eb13bdee81f551211ecf7521e1d77",
+  "non_pooled_shader_modules_byte_identical": true,
+  "standalone": {
+    "compared_key_counts": [63, 64, 65, 43009, 43008],
+    "gpu_scores_bitwise_equal_to_staged_f32_bt1": true,
+    "guard_bytes_verified": true,
+    "max_cpu_nmse": 1.03e-7,
+    "timing_key_count": 43008,
+    "timing_stride_bytes": 272,
+    "samples_per_arm": 31,
+    "order": ["control", "candidate", "candidate", "control"],
+    "pooled_median_us": [154.480, 95.480, 95.280, 154.600],
+    "staged_f32_bt1_with_gather_median_us": [320.800, 314.960, 314.800, 319.920]
+  },
+  "scheduler": {
+    "cases": ["fused", "exported gather", "intervening representative write"],
+    "scores_and_top_key_bitwise_equal": true,
+    "verified_pooled_and_fallback_routes": true
+  },
+  "offline_decode": {
+    "order": ["control", "candidate", "candidate", "control"],
+    "prompt_depth": 172016,
+    "allocated_context": 172288,
+    "timed_decode_steps": 128,
+    "pooled_q8_route_verified_in_all_arms": true,
+    "keys": 43008,
+    "key_stride_bytes": 272,
+    "tokens_per_second": [79.797704, 79.583590, 79.245209, 79.795445],
+    "min_free_vram_bytes": [1353437184, 1330360320, 1470963712, 1334652928],
+    "min_available_ram_kib": [10993952, 10817648, 10847168, 10988388]
+  },
+  "deployed": false,
+  "restored_worker_and_both_libraries_verified": true
+}
