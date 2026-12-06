@@ -75,3 +75,5 @@ At that depth, groups of 4, 8 and 16 adjacent queries had 1.84, 2.49 and 3.40 se
 The [shader patch](https://github.com/lambda-symbolics/llama.cpp/commit/712bcab) skips column fragments that contain no routed tokens. Both arms passed the CPU checks and used the same 64×64 tile and F16 accumulator. In the single-projection fixture, elapsed time fell by 12% for IQ2_XS and 7% for IQ2_S. The paired gate and up graphs took 1–2.4% less time, including SwiGLU.
 
 Four fresh prefills at 78,189 uncached tokens took 47.241s and 47.272s on the control, and 46.045s and 46.031s on the candidate. The mean fell by 2.6%. See [the timings](results/expert-iq2-active-fragments.json).
+
+At 172,016 uncached tokens the same change reduced cold prefill from 115.580s to 112.667s. Both arms passed the alternating retrievals, the count and the ticket round trip. Both chats needed 23 new tokens on their second turn. The count still decoded at about 70 tokens/s. We installed `712bcab` after checking both 176,128-token aliases. The prior LRU profile is available for rollback.

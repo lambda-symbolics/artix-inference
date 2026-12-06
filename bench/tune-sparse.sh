@@ -12,7 +12,7 @@ d=$(mktemp -d "$b/tune-sparse-XXXXXXXX"); cd "$d"; echo "$d ($mode, batch=$batch
 exec 9>"$b/gpu.lock"; flock -n 9
 test -r "$lib/libggml-vulkan.so.1"
 p=/etc/s6/config/llama-profiles
-known=; for conf in router-sparse-176128 router-prefill-176128 router-lru-176128; do if cmp -s /etc/s6/config/llama.conf "$p/$conf.conf"; then known=$conf; break; fi; done
+known=; for conf in router-sparse-176128 router-prefill-176128 router-lru-176128 router-lru-routed-176128; do if cmp -s /etc/s6/config/llama.conf "$p/$conf.conf"; then known=$conf; break; fi; done
 test -n "$known" || { echo 'Unrecognized live router profile' >&2; exit 1; }
 export MESA_VK_DEVICE_SELECT='1002:747e!'
 s6-setuidgid llama-svc env LD_LIBRARY_PATH="$lib" llama-cli --list-devices > devices 2>&1
