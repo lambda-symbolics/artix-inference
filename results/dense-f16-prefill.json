@@ -1,0 +1,24 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "backend": "Vulkan RADV",
+  "model": "Qwen4-35B-A3B AD IQ2_XS PLE",
+  "control": "712bcab",
+  "candidate": "23527db",
+  "candidate_sha256": "04ad9598f6c1cd2b6311ffcd453a7c701d43f1b6250126fb80b5e8ddfdeb805e",
+  "cache": "692c855",
+  "context_tokens": 176128,
+  "batch": 512,
+  "microbatch": 512,
+  "kv_type": "q8_0",
+  "cpu_reference_checks": 8,
+  "fp16_shapes_m_n_k": {
+    "q5_K": [8192, 512, 256],
+    "q6_K": [2048, 512, 4096]
+  },
+  "uncached_78189": {
+    "order": ["control", "candidate", "candidate", "control"],
+    "prefill_s": [46.039570, 45.206711, 45.231176, 46.058567],
+    "peak_vram_bytes": [15272550400, 15281983488, 15419346944, 15408861184],
+    "correct_retrieval": [true, true, true, true]
+  }
+}

@@ -87,3 +87,7 @@ The [query-tile fixture](https://github.com/lambda-symbolics/llama.cpp/commit/48
 All twelve CPU comparisons passed in the [exact-shape fixture](https://github.com/lambda-symbolics/llama.cpp/commit/ab97aed). On Vulkan, FP16 reduced the Q5_K 8192×512×256 graph from about 150µs to 84µs. HIP took about 80µs for that shape. FP16 also reduced the Q6_K 2048×512×4096 graph from 399µs to 358µs, with three K splits instead of one. INT8 was faster than HIP on both Q6 shapes and on the 260-row Q5 projection.
 
 Setting `GGML_VK_DISABLE_INTEGER_DOT_PRODUCT` left the largest Q6 projection on the same integer cooperative matrix pipeline. The comparison patch disables activation quantization directly for dense Q5_K and Q6_K. These are isolated graph timings, not full-model results. See [the timings](results/dense-cm1-comparison.json).
+
+## Use FP16 for two dense projections
+
+The [scoped Vulkan patch](https://github.com/lambda-symbolics/llama.cpp/commit/23527db) uses FP16 activations for those two winning shapes on RDNA3. Eight CPU comparisons passed, including the two unmodified shapes. Four fresh runs at 78,189 uncached tokens took 46.040s and 46.059s on the control, and 45.207s and 45.231s on the candidate. The mean fell by 1.8%. See [the timings](results/dense-f16-prefill.json).
