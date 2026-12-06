@@ -1,0 +1,30 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "base_commit": "72017a5",
+  "trial_commit": "04aae87",
+  "trial_dso_sha256": "3b73a8bd45efb476b6b4a8b6125f0ae9fe3b0bf6b9fc306968201d8bbfa78bf3",
+  "variants": {
+    "A": {"subgroup": 64, "block_columns": 64},
+    "B": {"subgroup": 32, "block_columns": 64},
+    "C": {"subgroup": 32, "block_columns": 32}
+  },
+  "kv_type": "q8_0",
+  "sparse_bound": 2051,
+  "cpu_comparisons": {
+    "kv_and_queries": [[8704, 64], [8707, 67], [33280, 64]],
+    "passed_per_variant": 3,
+    "verified_route_per_case": true
+  },
+  "timing": {
+    "queries": 512,
+    "order": ["A", "B", "C", "C", "B", "A"],
+    "us_per_attention_graph": {
+      "8704": [4276.10, 5100.80, 5416.36, 5418.26, 5096.60, 4285.04],
+      "33280": [5106.45, 6313.99, 6648.41, 6650.23, 6307.43, 5120.86],
+      "131072": [6978.91, 9120.85, 9282.69, 9281.48, 9122.71, 6989.24]
+    },
+    "verified_route_at_131072": true
+  },
+  "restored_worker_and_both_libraries_verified": true,
+  "deployed": false
+}
