@@ -67,11 +67,11 @@ Start from the pooled 72017a5 router and the uncapped AtomicChat preset at batch
 sh deploy-gsq.sh configs/models-lru-176128.ini 768
 ```
 
-The script takes the GPU lock and checks that the worker is idle. It installs the GSQ-RCO decoder, the new batch sizes and the 512-token default reasoning budget for Qwen. It saves the previous preset as `atomic.ini` in the printed deployment directory and restores that preset if qualification fails. See the [GSQ-RCO rollout](results/qwen-gsq-rollout.json) and the [reasoning budget checks](results/qwen-thinking-budget.md).
+The script takes the GPU lock and checks that the worker is idle. It installs the GSQ-RCO decoder, the new batch sizes and the 768-token default reasoning budget for Qwen. It saves the previous preset as `atomic.ini` in the printed deployment directory and restores that preset if qualification fails. See the [GSQ-RCO rollout](results/qwen-gsq-rollout.json) and the [reasoning budget checks](results/qwen-thinking-budget.md).
 
 To roll back GSQ-RCO after a successful deployment, take `/var/lib/llama/benchmarks/gpu.lock` with `flock -n` and hold it through the verification. Check that the Qwen worker reports exactly one processing counter and one deferred counter, both zero, using `/metrics?model=qwen4-35b-a3b&autoload=false`. Stop `llama-srv`, install the saved `atomic.ini` as `/etc/s6/config/llama-profiles/models-lru-176128.ini` with mode 0644, and restart `llama-srv`. Keep the pooled router profile. Verify the AtomicChat decoder in the worker maps, then repeat the peer checks below and send a short Qwen chat.
 
-To remove the default reasoning budget without switching decoders, use the same lock and idle check. Remove `reasoning-budget = 512` from the `[qwen4-35b-a3b]` section of the preset. Restart `llama-srv` and repeat the peer checks below.
+To remove the default reasoning budget without switching decoders, use the same lock and idle check. Remove `reasoning-budget = 768` from the `[qwen4-35b-a3b]` section of the preset. Restart `llama-srv` and repeat the peer checks below.
 
 ## Connect from Autolith
 

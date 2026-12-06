@@ -30,7 +30,7 @@ cp "$preset" "$d/atomic.ini"
 cp "$candidate" "$d/gsq.ini"
 awk -v old="$old" -v new="$new" -v batch="$batch" '
     /^\[/ {q=$0=="[qwen4-35b-a3b]"}
-    q && /^\[/ {print; print "reasoning-budget = 512"; next}
+    q && /^\[/ {print; print "reasoning-budget = 768"; next}
     q && $0=="model = "old {$0="model = "new; model++}
     q && $0=="ubatch-size = 512" {
         if (batch != 512) print "batch-size = "batch
