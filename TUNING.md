@@ -54,6 +54,10 @@ At 172,016 tokens, I measured 76.93 tokens/s with staged FP32 keys and 81.45 tok
 
 The `router-lru-indexer-pooled-176128` preset uses Vulkan `72017a5` and cache library `692c855`. The `router-lru-indexer-bt1-176128` preset is the rollback. I checked both one-slot aliases at 176,128 tokens, the sandboxed ticket and the WireGuard listener after rollout.
 
+## Sparse Q8 decode splits
+
+I tested two lower split counts for single-query sparse attention. Both passed CPU comparisons at 33,280 and 33,283 KV cells. At 172,032 cells, the 11-split and 17-split variants took 129.60 and 115.35 µs per graph. The default 33 splits took 109.85 µs. I kept the default. See the [isolated timings](results/vulkan-qsa-decode-splits.json).
+
 ## Reproduce a tuning arm
 
 Use the root-owned scripts from this checkout on the Artix machine with the deployed sparse router already running. Reserve both users' slot for the full sequence. `bench/tune-sparse.sh` takes the nonblocking GPU lock, checks the model-scoped counters and restores the supervised service after each worker trial. The local profile script must be readable by `llama-svc`. For `prefill`, first generate the two ledgers with `sh bench/long-chats.sh --prepare` on the client and copy `B.json` to the host.
