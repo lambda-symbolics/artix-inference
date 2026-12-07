@@ -240,3 +240,13 @@ I compared 485,141 live scores per arm against a CPU reference. The cases covere
 | 42,624 | 7.352–7.511 | 14.736–16.131 |
 
 I ran two blocks of 15 synchronized graphs per arm at 896 queries. RADV reported 34,816 bytes of LDS for WMMA and 25,600 for scalar BT32. Neither pipeline spilled registers. I skipped full-model timing because this prototype lost at all three depths. I verified the restored production worker after the fixture.
+
+I removed the shared score tile in [442dc11](https://github.com/lambda-symbolics/llama.cpp/commit/442dc11a2f4bf46f3f89eb5cd50df2337c643f0f). I verified the same CPU error bounds and score masks. This variant used 26,624 bytes of LDS and did not spill registers.
+
+| Pooled keys | Scalar BT32 median, ms | Register WMMA median, ms |
+| ---: | ---: | ---: |
+| 4,992 | 1.711–1.727 | 1.889–1.908 |
+| 16,384 | 3.903–3.919 | 4.670–4.721 |
+| 42,624 | 7.451–7.540 | 9.522–10.521 |
+
+I used the same two blocks of 15 synchronized graphs per arm. The register variant reduced the gap at all three depths. It did not beat scalar BT32, so I skipped full-model timing. I verified the restored production worker after this trial as well.
