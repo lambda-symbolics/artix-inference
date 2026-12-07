@@ -181,3 +181,22 @@ I tested [the wider cooperative fragment skip](https://github.com/lambda-symboli
 | 2 | `b5d5219` | 93.916 s | 94.130 s | 1,120 MiB | 4.766 GiB |
 
 I measured 0.732 s less prefill in this pair at 896 / 896. One pair does not establish a repeatable gain. The candidate was 3.916 s above the 90 s target. Both arms processed 172,016 uncached tokens and passed the exact retrievals, count and ticket. Both cached returns needed 23 new tokens in each arm. I verified the restored `c4e00d0` production worker after each arm.
+
+## Measure dense F16 routes at 896 tokens
+
+I used `bench/dense-activation-route.cpp` with the production Vulkan build, `c4e00d0`. I traced each arm separately. The default used Q8_1 activations for all ten shapes. The F16 request used `matmul_quant_f16_f16acc_aligned_2`. I measured eight uninstrumented blocks per shape, with four blocks per arm and 20 synchronized products per block after warmup. The table gives the mean of the four block medians for each arm.
+
+| Weight type | M × N × K | Default | F16 | Change |
+| --- | --- | ---: | ---: | ---: |
+| Q4_K | 12288 × 896 × 2048 | 1.534 ms | 1.335 ms | −13.0% |
+| Q4_K | 8192 × 896 × 2048 | 1.357 ms | 1.071 ms | −21.0% |
+| Q4_K | 2048 × 896 × 4096 | 0.800 ms | 0.743 ms | −7.1% |
+| Q5_K | 12288 × 896 × 2048 | 1.571 ms | 1.418 ms | −9.7% |
+| Q5_K | 8192 × 896 × 2048 | 1.374 ms | 1.112 ms | −19.1% |
+| Q5_K | 2048 × 896 × 4096 | 0.807 ms | 0.761 ms | −5.6% |
+| Q5_K | 8192 × 896 × 256 | 0.520 ms | 0.297 ms | −42.8% |
+| Q6_K | 2048 × 896 × 4096 | 0.808 ms | 0.811 ms | +0.4% |
+| Q8_0 | 2048 × 896 × 512 | 0.253 ms | 0.174 ms | −31.2% |
+| Q8_0 | 512 × 896 × 2048 | 0.221 ms | 0.206 ms | −6.9% |
+
+All outputs were finite. I compared 928 outputs per arm and shape against CPU dot products with the original F32 activations. Relative RMS error ranged from 0.364% to 0.395% for the default and from 0.181% to 0.681% for F16. Some longer K shapes had large variation across blocks. These timings are for isolated products. I did not verify model coverage for every shape or change the production routes.

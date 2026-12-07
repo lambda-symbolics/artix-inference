@@ -10,6 +10,7 @@
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <iterator>
 #include <stdexcept>
 #include <vector>
 
@@ -142,28 +143,42 @@ void run(ggml_backend_t backend, shape s, const char * mode) {
 } // namespace
 
 int main(int argc, char ** argv) {
-    if (argc != 3 || (std::strcmp(argv[2], "pair") && std::strcmp(argv[2], "default") &&
-                     std::strcmp(argv[2], "min-f16"))) {
-        std::fprintf(stderr, "Usage: %s iq4|q8-down|q8-up pair|default|min-f16\n", argv[0]);
+    const struct { const char * name; shape dims; } cases[] = {
+        {"iq4", {GGML_TYPE_IQ4_XS, 12288, 896, 2048}},
+        {"q8-down", {GGML_TYPE_Q8_0, 260, 896, 8192}},
+        {"q8-up", {GGML_TYPE_Q8_0, 8192, 896, 256}},
+        {"q4-k-12288", {GGML_TYPE_Q4_K, 12288, 896, 2048}},
+        {"q4-k-8192", {GGML_TYPE_Q4_K, 8192, 896, 2048}},
+        {"q4-k-2048", {GGML_TYPE_Q4_K, 2048, 896, 4096}},
+        {"q5-k-12288", {GGML_TYPE_Q5_K, 12288, 896, 2048}},
+        {"q5-k-8192", {GGML_TYPE_Q5_K, 8192, 896, 2048}},
+        {"q5-k-2048", {GGML_TYPE_Q5_K, 2048, 896, 4096}},
+        {"q5-k-short", {GGML_TYPE_Q5_K, 8192, 896, 256}},
+        {"q6-k-2048", {GGML_TYPE_Q6_K, 2048, 896, 4096}},
+        {"q8-shared-down", {GGML_TYPE_Q8_0, 2048, 896, 512}},
+        {"q8-shared-gate-up", {GGML_TYPE_Q8_0, 512, 896, 2048}},
+    };
+    auto selected = std::end(cases);
+    if (argc == 3) {
+        selected = std::find_if(std::begin(cases), std::end(cases),
+                                [&](const auto & c) { return std::strcmp(c.name, argv[1]) == 0; });
+    }
+    if (selected == std::end(cases) || (std::strcmp(argv[2], "pair") &&
+        std::strcmp(argv[2], "default") && std::strcmp(argv[2], "min-f16"))) {
+        std::fprintf(stderr, "Usage: %s <shape> pair|default|min-f16\nShapes:", argv[0]);
+        for (const auto & c : cases) {
+            std::fprintf(stderr, " %s", c.name);
+        }
+        std::fputc('\n', stderr);
         return 2;
     }
     try {
-        shape s;
-        if (std::strcmp(argv[1], "iq4") == 0) {
-            s = {GGML_TYPE_IQ4_XS, 12288, 896, 2048};
-        } else if (std::strcmp(argv[1], "q8-down") == 0) {
-            s = {GGML_TYPE_Q8_0, 260, 896, 8192};
-        } else if (std::strcmp(argv[1], "q8-up") == 0) {
-            s = {GGML_TYPE_Q8_0, 8192, 896, 256};
-        } else {
-            throw std::runtime_error("Use iq4, q8-down or q8-up.");
-        }
         auto reg = ggml_backend_vk_reg();
         require(reg != nullptr, "Could not load the Vulkan backend.");
         require(ggml_backend_reg_dev_count(reg) == 1, "Select one Vulkan device.");
         auto backend = ggml_backend_dev_init(ggml_backend_reg_dev_get(reg, 0), nullptr);
         require(backend != nullptr, "Could not initialize the Vulkan device.");
-        run(backend, s, argv[2]);
+        run(backend, selected->dims, argv[2]);
         ggml_backend_free(backend);
     } catch (const std::exception & error) {
         std::fprintf(stderr, "%s\n", error.what());
