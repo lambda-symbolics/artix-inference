@@ -250,3 +250,16 @@ I removed the shared score tile in [442dc11](https://github.com/lambda-symbolics
 | 42,624 | 7.451–7.540 | 9.522–10.521 |
 
 I used the same two blocks of 15 synchronized graphs per arm. The register variant reduced the gap at all three depths. It did not beat scalar BT32, so I skipped full-model timing. I verified the restored production worker after this trial as well.
+
+## Combine the routed changes and dense F16
+
+I tested [cda4d15](https://github.com/lambda-symbolics/llama.cpp/commit/cda4d15718bf9437a8638127033455b6d39812e6) against the production Vulkan pin, `c4e00d0`, in isolated workers at 896/896. I combined the routed load repair, the wider empty fragment skip, and the two F16 preferences. I checked the routes in a separate smoke test. Six routed gate and up weight types switched from F32 to F16. All eight selected dense shapes switched from Q8_1 to aligned F16.
+
+| Order | Vulkan revision | Cold prefill | Cold request | Count decode | Minimum free VRAM | Minimum MemAvailable |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | `cda4d15` | 92.194 s | 92.385 s | 81.62 tok/s | 1,345 MiB | 4.820 GiB |
+| 2 | `c4e00d0` | 95.430 s | 95.648 s | 81.90 tok/s | 1,116 MiB | 4.833 GiB |
+
+Both arms processed 172,016 uncached tokens and passed the exact retrievals, count and ticket. Both cached returns needed 23 new tokens in each arm. The count used 328 generated tokens in each arm. I verified the restored production worker after both runs.
+
+The controller shut down after the candidate finished. I recovered the complete candidate ledger and ran the missing control about 20 minutes later on the same Artix boot. I measured 3.236 s less cold prefill (3.4%) in that pair. The candidate was 2.194 s above the 90 s target. I did not repeat the pair or deploy the candidate.
