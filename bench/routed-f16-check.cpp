@@ -3,10 +3,13 @@
 #include "ggml-backend.h"
 #include "ggml-vulkan.h"
 
+#include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
+#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <vector>
@@ -25,7 +28,7 @@ float sample(uint32_t & state) {
     return (static_cast<int>(state >> 16) - 32768) / 32768.0f;
 }
 
-void check(ggml_backend_t backend, ggml_type type, int n) {
+void check(ggml_backend_t backend, ggml_type type, int n, bool skewed, bool perf) {
     constexpr int m = 512, k = 2048, experts = 256, used = 8, banks = 4;
     const ggml_init_params params = {4 * ggml_tensor_overhead() + ggml_graph_overhead_custom(4, false), nullptr, true};
     const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(ggml_init(params), ggml_free);
@@ -65,23 +68,53 @@ void check(ggml_backend_t backend, ggml_type type, int n) {
     }
     std::vector<int32_t> route(n * used);
     for (int t = 0; t < n; ++t) {
-        const int base = (t * 13 + t / 11) % experts;
+        const int base = skewed && t < 97 ? 32 : (t * 13 + t / 11) % experts;
         for (int j = 0; j < used; ++j) {
             route[t * used + j] = (base + j * 19) % experts;
         }
     }
     ggml_backend_tensor_set(b, input.data(), 0, ggml_nbytes(b));
     ggml_backend_tensor_set(ids, route.data(), 0, ggml_nbytes(ids));
-    require(ggml_backend_graph_compute(backend, graph) == GGML_STATUS_SUCCESS, "The routed product failed.");
-    std::vector<float> output(n * used * m);
+    const auto compute = [&]() {
+        require(ggml_backend_graph_compute(backend, graph) == GGML_STATUS_SUCCESS, "The routed product failed.");
+    };
+    if (perf) {
+        using clock = std::chrono::steady_clock;
+        constexpr size_t warmups = 3, runs = 17;
+        for (size_t i = 0; i < warmups; ++i) {
+            compute();
+        }
+        std::vector<double> ms;
+        ms.reserve(runs);
+        for (size_t i = 0; i < runs; ++i) {
+            const auto start = clock::now();
+            compute();
+            ms.push_back(std::chrono::duration<double, std::milli>(clock::now() - start).count());
+        }
+        std::sort(ms.begin(), ms.end());
+        std::printf("%s %s runs=%zu median-ms=%.6f min-ms=%.6f max-ms=%.6f\n",
+                    ggml_type_name(type), skewed ? "skewed" : "balanced", runs, ms[runs / 2], ms.front(), ms.back());
+        return;
+    }
+
+    std::vector<float> output(n * used * m, std::numeric_limits<float>::quiet_NaN());
+    ggml_backend_tensor_set(dst, output.data(), 0, ggml_nbytes(dst));
+    compute();
     ggml_backend_tensor_get(dst, output.data(), 0, ggml_nbytes(dst));
     for (float v : output) {
         require(std::isfinite(v), "The routed product contains a nonfinite value.");
     }
     double err2 = 0, ref2 = 0;
     constexpr int tokens = 37, checked_rows = 11;
-    for (int i = 0; i < tokens; ++i) {
-        const int t = i * (n - 1) / (tokens - 1);
+    int next = 0, samples = 0;
+    for (int t = 0; t < n; ++t) {
+        const bool evenly_spaced = next < tokens && t == next * (n - 1) / (tokens - 1);
+        const bool at_boundary = skewed && (t == 15 || t == 16 || t == 31 || t == 32 ||
+                                           t == 63 || t == 64 || t == 95 || t == 96);
+        if (!evenly_spaced && !at_boundary) {
+            continue;
+        }
+        next += evenly_spaced;
         for (int j = 0; j < used; ++j) {
             const int a_bank = route[t * used + j] % banks;
             for (int l = 0; l < checked_rows; ++l) {
@@ -94,19 +127,23 @@ void check(ggml_backend_t backend, ggml_type type, int n) {
                 const double err = output[(t * used + j) * m + r] - ref;
                 err2 += err * err;
                 ref2 += ref * ref;
+                ++samples;
             }
         }
     }
     const double rms = std::sqrt(err2 / ref2);
     std::printf("%s M=%d N=%d K=%d finite=%zu CPU-samples=%d relative-RMS=%.8g\n",
-                ggml_type_name(type), m, n, k, output.size(), tokens * used * checked_rows, rms);
+                ggml_type_name(type), m, n, k, output.size(), samples, rms);
     require(rms < 0.015, "The relative RMS error exceeds 1.5 percent.");
 }
 } // namespace
 
 int main(int argc, char ** argv) {
-    if (argc != 2 || (std::strcmp(argv[1], "512") && std::strcmp(argv[1], "896"))) {
-        std::fprintf(stderr, "Usage: %s <512|896>\n", argv[0]);
+    const bool routed_tile = argc == 4 && std::strcmp(argv[1], "896") == 0 &&
+            (std::strcmp(argv[2], "balanced") == 0 || std::strcmp(argv[2], "skewed") == 0) &&
+            (std::strcmp(argv[3], "check") == 0 || std::strcmp(argv[3], "perf") == 0);
+    if (!routed_tile && (argc != 2 || (std::strcmp(argv[1], "512") && std::strcmp(argv[1], "896")))) {
+        std::fprintf(stderr, "Usage: %s <512|896> or %s 896 <balanced|skewed> <check|perf>\n", argv[0], argv[0]);
         return 2;
     }
     try {
@@ -116,9 +153,15 @@ int main(int argc, char ** argv) {
             ggml_backend_dev_init(ggml_backend_reg_dev_get(reg, 0), nullptr), ggml_backend_free);
         require(backend != nullptr, "Could not initialize the Vulkan device.");
         const int n = std::strcmp(argv[1], "512") == 0 ? 512 : 896;
-        for (ggml_type type : {GGML_TYPE_IQ2_XS, GGML_TYPE_IQ2_S, GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ3_S, GGML_TYPE_IQ1_S,
-                              GGML_TYPE_IQ1_M, GGML_TYPE_IQ3_XXS}) {
-            check(backend.get(), type, n);
+        if (routed_tile) {
+            for (ggml_type type : {GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ3_S}) {
+                check(backend.get(), type, n, std::strcmp(argv[2], "skewed") == 0, std::strcmp(argv[3], "perf") == 0);
+            }
+        } else {
+            for (ggml_type type : {GGML_TYPE_IQ2_XS, GGML_TYPE_IQ2_S, GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ3_S, GGML_TYPE_IQ1_S,
+                                  GGML_TYPE_IQ1_M, GGML_TYPE_IQ3_XXS}) {
+                check(backend.get(), type, n, false, false);
+            }
         }
     } catch (const std::exception & error) {
         std::fprintf(stderr, "%s\n", error.what());

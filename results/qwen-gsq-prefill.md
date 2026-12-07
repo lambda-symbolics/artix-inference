@@ -278,3 +278,18 @@ All four settings passed the CPU comparison at 33,280 KV positions and 64 querie
 | Full-row staging, 32 columns | 10.679–10.716 ms | 13.531–13.554 ms |
 
 Both full-row staging variants were slower than unstaged direct Q8 at both depths. I skipped full-model timing for these variants and verified the restored production worker. The timings do not test a different Q8 loader or a paired-query kernel.
+
+## Try one wave64 for a 64 × 32 routed tile
+
+I tested [a28ad22](https://github.com/lambda-symbolics/llama.cpp/commit/a28ad22c43d42c131cedb470a4daa24646797620) on top of `cda4d15`. The opt-in uses the existing CM1 shader with a 64 × 32 × 32 tile for IQ2_XXS and IQ3_S at 896 tokens. I used the same rebuilt Vulkan library and F16 activations in both arms. The control used the default 64 × 64 tile.
+
+I verified both routes in the [fixture](../bench/routed-f16-check.cpp). The row map used 24,223 words at 64 × 64 and 16,287 at 64 × 32. All outputs were finite for both expert distributions. I compared 3,256 outputs per type and arm against CPU dot products for the balanced case and 3,960 for the skewed case. Relative RMS error ranged from 0.457% to 0.480% in both arms.
+
+| Weight type | Expert distribution | 64 × 64 median | 64 × 32 median |
+| --- | --- | ---: | ---: |
+| IQ2_XXS | Balanced | 1.230–2.081 ms | 2.160–2.167 ms |
+| IQ2_XXS | Skewed | 2.119–2.207 ms | 2.152–2.210 ms |
+| IQ3_S | Balanced | 2.207–2.239 ms | 2.449–2.461 ms |
+| IQ3_S | Skewed | 2.304–2.403 ms | 2.595–2.642 ms |
+
+I ran two blocks of 17 synchronized graphs per arm without tracing. The skewed IQ2_XXS ranges overlapped. The other cases were slower at 64 × 32. RADV reported 11,264 bytes of LDS for 64 × 32 and 14,336 for 64 × 64. The VGPR count rose from 96 to 144 without spills. I skipped full-model timing and verified the restored production worker.
