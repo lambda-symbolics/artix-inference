@@ -263,3 +263,18 @@ I tested [cda4d15](https://github.com/lambda-symbolics/llama.cpp/commit/cda4d157
 Both arms processed 172,016 uncached tokens and passed the exact retrievals, count and ticket. Both cached returns needed 23 new tokens in each arm. The count used 328 generated tokens in each arm. I verified the restored production worker after both runs.
 
 The controller shut down after the candidate finished. I recovered the complete candidate ledger and ran the missing control about 20 minutes later on the same Artix boot. I measured 3.236 s less cold prefill (3.4%) in that pair. The candidate was 2.194 s above the 90 s target. I did not repeat the pair or deploy the candidate.
+
+## Stage full rows for direct Q8 sparse attention
+
+I tested [74e48d7](https://github.com/lambda-symbolics/llama.cpp/commit/74e48d78ce991aa0c113bb05e6e95b3d59e0cb06) on the RX 7800 XT. I enabled the existing full-row staging code in the CM1 shader without changing the shader or joining the key lists of two queries. I tested 64 columns at wave64 and 32 columns at wave32. The 64-column test isolates the effect of full-row staging against unstaged direct Q8.
+
+All four settings passed the CPU comparison at 33,280 KV positions and 64 queries. I verified the direct Q8 route, staging setting and tile for each direct Q8 variant. I then timed isolated attention graphs at 512 queries, two KV heads, eight query heads per KV head and a sparse bound of 2,051. I ran the four settings in order and then in reverse, without tracing.
+
+| Setting | 33,280 KV positions | 131,072 KV positions |
+| --- | ---: | ---: |
+| F16 history scratch | 5.014–5.111 ms | 6.981–6.987 ms |
+| Direct Q8, 64 columns | 5.505–5.521 ms | 6.788–6.793 ms |
+| Full-row staging, 64 columns | 9.293–9.326 ms | 11.846–11.869 ms |
+| Full-row staging, 32 columns | 10.679–10.716 ms | 13.531–13.554 ms |
+
+Both full-row staging variants were slower than unstaged direct Q8 at both depths. I skipped full-model timing for these variants and verified the restored production worker. The timings do not test a different Q8 loader or a paired-query kernel.
