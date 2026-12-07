@@ -155,3 +155,18 @@ I deployed Vulkan `c4e00d0` as `router-lru-radix-hc-176128`. I kept cache `692c8
 I measured 3.803 s less prefill than in the previous live run. This was 4.579 s above the 90 s target. All four alternating retrievals were exact. The two returns each needed 23 new tokens and took 1.754 s and 1.468 s over HTTP. The count from 1 to 80 and the ticket round trip passed. I also checked a short Inkling chat before loading Qwen for the cold replay.
 
 The selectors can choose different indices for equal scores at the cutoff. The replay does not establish how often those ties occur in real requests. See [the deployment and rollback commands](../SETUP.md#switch-to-radix-top-k-and-f16-hyper-connection-up).
+
+## Bound the routed activation loads
+
+In [the routed load repair](https://github.com/lambda-symbolics/llama.cpp/commit/2b52ea8c988db7b67d73ca3faf88cc2602c2af27), I checked each column before looking up its routed ID. I zeroed the shared memory for inactive columns because a partially active matrix fragment can still read them. I kept the existing fragment skip and dispatch unchanged. I validated the 376 changed SPIR-V modules and checked that the other 223 were byte-identical.
+
+On the RX 7800 XT, three `MUL_MAT_ID` cases passed in `test-backend-ops`. A separate fixture assigned 257 and 17 columns to two experts. For each of K=256 and K=258, I compared all 35,072 finite outputs with double-precision CPU dot products. The traces confirmed the aligned and scalar B loaders, respectively. Relative RMS error was 0.167% and 0.169%.
+
+I then ran one uninstrumented control/candidate pair at 896 / 896. I enabled radix top-k and F16 hyper-connection up in both arms. The Vulkan library was the only change between the two runs.
+
+| Order | Vulkan build | Cold prefill | Cold request | Minimum free VRAM | Minimum MemAvailable |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | `c4e00d0` | 95.363 s | 95.584 s | 1,022 MiB | 4.750 GiB |
+| 2 | `2b52ea8` | 95.320 s | 95.521 s | 1,326 MiB | 4.826 GiB |
+
+Both runs processed 172,016 uncached tokens. The exact retrievals, count and ticket passed. Both cached returns needed 23 new tokens in each arm. The 43 ms prefill difference does not establish a speed gain. The sampled VRAM minima do not establish an allocation saving. I restored the production `c4e00d0` worker after both runs.
