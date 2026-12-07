@@ -1,0 +1,38 @@
+{
+  "gpu": "Radeon RX 7800 XT",
+  "base_commit": "c4e00d0917dc7b3cd79e81dd3f39d7b502388a64",
+  "trial_commit": "64d321c5120caacfbb85799d42918d81cc5dff12",
+  "upstream_commit": "b11253a1d31b5c0dde6178cabba14c7da7cff1e6",
+  "trial_dso_sha256": "a3a9df7db1b9869f5e98654cb8bd2a88ae6cacc9a4d0c1775f0dd917993abe99",
+  "trial_reducer_spirv_sha256": "8aff439238c6158d8462ec09d016bd3798370ee478af39c0eb3c3acb5362b543",
+  "fixture_sha256": "c97d56a5986246b95cff810b4008e02c640928fde04c3d3ed80e074ec6831958",
+  "isolated_attention": {
+    "cpu_comparison_cells": [33280, 33283],
+    "cpu_comparisons_passed_per_arm": 2,
+    "reducer_pipeline_observed_per_case": true,
+    "shape": {"queries": 1, "query_heads": 16, "kv_heads": 2, "head_width": 256, "sparse_bound": 2051, "kv_type": "q8_0"},
+    "order": ["control", "candidate", "candidate", "control", "candidate", "control", "control", "candidate"],
+    "us_per_attention_graph": {
+      "33280": [49.12, 42.08, 42.05, 43.97, 41.95, 48.04, 48.03, 41.99],
+      "131072": [87.87, 86.25, 82.29, 87.21, 82.18, 87.07, 87.16, 82.62],
+      "172032": [110.71, 105.64, 97.51, 110.48, 105.26, 110.52, 110.30, 105.69]
+    }
+  },
+  "full_window": {
+    "model": "Qwen4-35B-A3B-GSQ-RCO-IQ2_S",
+    "batch": 896,
+    "microbatch": 896,
+    "cold_uncached_tokens": 172016,
+    "exact_retrieval_count_and_ticket_passed_in_both_arms": true,
+    "count_decoded_tokens": 328,
+    "order": ["control", "candidate"],
+    "cold_prefill_s": [95.422341, 95.747692],
+    "cold_request_s": [95.642359, 95.957386],
+    "count_decode_ms": [3987.546, 3979.102],
+    "count_decode_tok_s": [82.0053, 82.1793],
+    "min_free_vram_mib": [1345.0, 1042.6],
+    "min_memavailable_gib": [4.760, 4.826]
+  },
+  "production_restoration_verified": true,
+  "deployed": false
+}
