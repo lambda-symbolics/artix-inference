@@ -199,4 +199,19 @@ I used `bench/dense-activation-route.cpp` with the production Vulkan build, `c4e
 | Q8_0 | 2048 × 896 × 512 | 0.253 ms | 0.174 ms | −31.2% |
 | Q8_0 | 512 × 896 × 2048 | 0.221 ms | 0.206 ms | −6.9% |
 
-All outputs were finite. I compared 928 outputs per arm and shape against CPU dot products with the original F32 activations. Relative RMS error ranged from 0.364% to 0.395% for the default and from 0.181% to 0.681% for F16. Some longer K shapes had large variation across blocks. These timings are for isolated products. I did not verify model coverage for every shape or change the production routes.
+All outputs were finite. I compared 928 outputs per arm and shape against CPU dot products with the original F32 activations. Relative RMS error ranged from 0.364% to 0.395% for the default and from 0.181% to 0.681% for F16. Some longer K shapes had large variation across blocks. These timings are for isolated products.
+
+I matched the shapes against the exact GSQ profile above. That run included the six Q4_K and Q5_K shapes with K of 2,048 or 4,096 and both Q8_0 shapes. It included 380 instances of the Q6_K shape and none of the short Q5_K shape. Multiplying the isolated differences for the eight faster shapes by their observed counts gives 1.65 s. This estimate includes products in fused groups and does not measure a gain in full prefill.
+
+## Try F16 activations for routed gate and up
+
+I tested [an opt-in RDNA3 preference for F16](https://github.com/lambda-symbolics/llama.cpp/commit/602a48006336a2e3a92cc8f87edcbaf15db9b2ee) on top of the routed load repair. It applies to the broadcast gate and up projections at 512 or 896 tokens. Available Q8_1 pipelines keep precedence. I used the same Vulkan library in both arms and omitted `GGML_VK_TRY_GSQ_ROUTED_F16` in the control.
+
+The [fixture](../bench/routed-f16-check.cpp) checked seven IQ types at both token counts. All outputs were finite. I compared 3,256 outputs per case with CPU dot products and measured relative RMS error below 0.5% in both arms. I traced the model separately at 896 tokens. Six observed gate and up weight types switched from F32 to F16 activation loads.
+
+| Order | Preference | Cold prefill | Cold request | Minimum free VRAM | Minimum MemAvailable |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Default | 95.121 s | 95.334 s | 1,346 MiB | 4.722 GiB |
+| 2 | F16 | 94.590 s | 94.798 s | 1,123 MiB | 4.767 GiB |
+
+I measured 0.532 s less prefill in one pair. Both runs processed 172,016 uncached tokens and passed the exact retrievals, count and ticket. Both cached returns needed 23 new tokens in each arm. The F16 run had 223 MiB less sampled free VRAM. One pair does not establish a repeatable gain or a fixed memory cost. I restored the `c4e00d0` production worker after each arm.
