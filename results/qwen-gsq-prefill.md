@@ -226,3 +226,17 @@ I tested [an opt-in F16 preference](https://github.com/lambda-symbolics/llama.cp
 | 2 | F16 | 95.123 s | 95.314 s | 1,099 MiB | 4.824 GiB |
 
 Both arms processed 172,016 uncached tokens and passed the exact retrievals, count and ticket. Both cached returns needed 23 new tokens in each arm. I measured 0.595 s less prefill in one pair, compared with the 1.65 s estimate from isolated products. I did not repeat the pair or deploy the preference. I verified the restored production worker after each arm.
+
+## BT32 WMMA indexer
+
+I tested [d14c9bd](https://github.com/lambda-symbolics/llama.cpp/commit/d14c9bd8574764351f93c2f23269afb52120b68c) against scalar BT32 on the RX 7800 XT. Both arms used the same Vulkan library. I verified the pipeline in each arm before timing. The WMMA shader used four wave32 subgroups, F16 tiles and F32 accumulation. I kept the key store and the BT1 decode route unchanged.
+
+I compared 485,141 live scores per arm against a CPU reference. The cases covered partial key and query tiles, shared and per-stream masks, and 896 queries. All masked scores were negative infinity. Relative RMS error ranged from 0.0260% to 0.0271% for WMMA and from 0.0433% to 0.0450% for scalar BT32.
+
+| Pooled keys | Scalar BT32 median, ms | WMMA BT32 median, ms |
+| ---: | ---: | ---: |
+| 4,992 | 1.698–1.714 | 2.546–2.557 |
+| 16,384 | 3.827–3.855 | 6.469–6.506 |
+| 42,624 | 7.352–7.511 | 14.736–16.131 |
+
+I ran two blocks of 15 synchronized graphs per arm at 896 queries. RADV reported 34,816 bytes of LDS for WMMA and 25,600 for scalar BT32. Neither pipeline spilled registers. I skipped full-model timing because this prototype lost at all three depths. I verified the restored production worker after the fixture.
