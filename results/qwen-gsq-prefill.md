@@ -170,3 +170,14 @@ I then ran one uninstrumented control/candidate pair at 896 / 896. I enabled rad
 | 2 | `2b52ea8` | 95.320 s | 95.521 s | 1,326 MiB | 4.826 GiB |
 
 Both runs processed 172,016 uncached tokens. The exact retrievals, count and ticket passed. Both cached returns needed 23 new tokens in each arm. The 43 ms prefill difference does not establish a speed gain. The sampled VRAM minima do not establish an allocation saving. I restored the production `c4e00d0` worker after both runs.
+
+## Skip empty fragments in more routed projections
+
+I tested [the wider cooperative fragment skip](https://github.com/lambda-symbolics/llama.cpp/commit/b5d521903891ee888962113c46000144a49d6528) on top of the routed load repair. I validated the 62 changed SPIR-V modules and checked that every other module was byte-identical to the repair. The Vulkan numerical tests passed for IQ2_XXS, IQ1_S, IQ1_M, IQ3_S and IQ3_XXS. I verified that each case used one of the changed cooperative pipelines with integer dot support left at the default. I reran the F16 fixture for both K sizes and observed the same errors as with the repair.
+
+| Order | Vulkan build | Cold prefill | Cold request | Minimum free VRAM | Minimum MemAvailable |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | `2b52ea8` | 94.649 s | 94.866 s | 1,078 MiB | 4.776 GiB |
+| 2 | `b5d5219` | 93.916 s | 94.130 s | 1,120 MiB | 4.766 GiB |
+
+I measured 0.732 s less prefill in this pair at 896 / 896. One pair does not establish a repeatable gain. The candidate was 3.916 s above the 90 s target. Both arms processed 172,016 uncached tokens and passed the exact retrievals, count and ticket. Both cached returns needed 23 new tokens in each arm. I verified the restored `c4e00d0` production worker after each arm.
