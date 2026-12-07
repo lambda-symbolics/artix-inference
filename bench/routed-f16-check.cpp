@@ -1,0 +1,127 @@
+#include "ggml.h"
+#include "ggml-alloc.h"
+#include "ggml-backend.h"
+#include "ggml-vulkan.h"
+
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <memory>
+#include <stdexcept>
+#include <vector>
+
+namespace {
+void require(bool ok, const char * message) {
+    if (!ok) {
+        throw std::runtime_error(message);
+    }
+}
+
+float sample(uint32_t & state) {
+    state ^= state << 13;
+    state ^= state >> 17;
+    state ^= state << 5;
+    return (static_cast<int>(state >> 16) - 32768) / 32768.0f;
+}
+
+void check(ggml_backend_t backend, ggml_type type, int n) {
+    constexpr int m = 512, k = 2048, experts = 256, used = 8, banks = 4;
+    const ggml_init_params params = {4 * ggml_tensor_overhead() + ggml_graph_overhead_custom(4, false), nullptr, true};
+    const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(ggml_init(params), ggml_free);
+    require(ctx != nullptr, "Could not allocate the graph context.");
+    auto * a = ggml_new_tensor_3d(ctx.get(), type, k, m, experts);
+    auto * b = ggml_new_tensor_3d(ctx.get(), GGML_TYPE_F32, k, 1, n);
+    auto * ids = ggml_new_tensor_2d(ctx.get(), GGML_TYPE_I32, used, n);
+    auto * dst = ggml_mul_mat_id(ctx.get(), a, b, ids);
+    auto * graph = ggml_new_graph_custom(ctx.get(), 4, false);
+    ggml_build_forward_expand(graph, dst);
+    require(ggml_backend_supports_op(backend, dst), "This backend does not support the routed product.");
+    const std::unique_ptr<ggml_backend_buffer, decltype(&ggml_backend_buffer_free)> buffer(
+        ggml_backend_alloc_ctx_tensors(ctx.get(), backend), ggml_backend_buffer_free);
+    require(buffer != nullptr, "Could not allocate tensors.");
+
+    uint32_t state = 0x31a7a5fe;
+    const size_t row_bytes = ggml_row_size(type, k);
+    const size_t bank_bytes = m * row_bytes;
+    std::vector<uint8_t> weights(banks * bank_bytes);
+    std::vector<float> rows(banks * m * k);
+    std::vector<float> imatrix(k, 1.0f);
+    for (float & v : rows) {
+        v = sample(state) / std::sqrt(static_cast<float>(k));
+    }
+    require(ggml_quantize_chunk(type, rows.data(), weights.data(), 0, banks * m, k, imatrix.data()) == weights.size(),
+            "Could not quantize the weights.");
+    const auto to_float = ggml_get_type_traits(type)->to_float;
+    for (int r = 0; r < banks * m; ++r) {
+        to_float(weights.data() + r * row_bytes, rows.data() + r * k, k);
+    }
+    for (int e = 0; e < experts; ++e) {
+        ggml_backend_tensor_set(a, weights.data() + (e % banks) * bank_bytes, e * bank_bytes, bank_bytes);
+    }
+    std::vector<float> input(n * k);
+    for (float & v : input) {
+        v = sample(state);
+    }
+    std::vector<int32_t> route(n * used);
+    for (int t = 0; t < n; ++t) {
+        const int base = (t * 13 + t / 11) % experts;
+        for (int j = 0; j < used; ++j) {
+            route[t * used + j] = (base + j * 19) % experts;
+        }
+    }
+    ggml_backend_tensor_set(b, input.data(), 0, ggml_nbytes(b));
+    ggml_backend_tensor_set(ids, route.data(), 0, ggml_nbytes(ids));
+    require(ggml_backend_graph_compute(backend, graph) == GGML_STATUS_SUCCESS, "The routed product failed.");
+    std::vector<float> output(n * used * m);
+    ggml_backend_tensor_get(dst, output.data(), 0, ggml_nbytes(dst));
+    for (float v : output) {
+        require(std::isfinite(v), "The routed product contains a nonfinite value.");
+    }
+    double err2 = 0, ref2 = 0;
+    constexpr int tokens = 37, checked_rows = 11;
+    for (int i = 0; i < tokens; ++i) {
+        const int t = i * (n - 1) / (tokens - 1);
+        for (int j = 0; j < used; ++j) {
+            const int a_bank = route[t * used + j] % banks;
+            for (int l = 0; l < checked_rows; ++l) {
+                const int r = l * (m - 1) / (checked_rows - 1);
+                const float * row = rows.data() + (a_bank * m + r) * k;
+                double ref = 0;
+                for (int p = 0; p < k; ++p) {
+                    ref += static_cast<double>(row[p]) * input[t * k + p];
+                }
+                const double err = output[(t * used + j) * m + r] - ref;
+                err2 += err * err;
+                ref2 += ref * ref;
+            }
+        }
+    }
+    const double rms = std::sqrt(err2 / ref2);
+    std::printf("%s M=%d N=%d K=%d finite=%zu CPU-samples=%d relative-RMS=%.8g\n",
+                ggml_type_name(type), m, n, k, output.size(), tokens * used * checked_rows, rms);
+    require(rms < 0.015, "The relative RMS error exceeds 1.5 percent.");
+}
+} // namespace
+
+int main(int argc, char ** argv) {
+    if (argc != 2 || (std::strcmp(argv[1], "512") && std::strcmp(argv[1], "896"))) {
+        std::fprintf(stderr, "Usage: %s <512|896>\n", argv[0]);
+        return 2;
+    }
+    try {
+        auto reg = ggml_backend_vk_reg();
+        require(reg != nullptr && ggml_backend_reg_dev_count(reg) == 1, "Select one Vulkan device.");
+        const std::unique_ptr<ggml_backend, decltype(&ggml_backend_free)> backend(
+            ggml_backend_dev_init(ggml_backend_reg_dev_get(reg, 0), nullptr), ggml_backend_free);
+        require(backend != nullptr, "Could not initialize the Vulkan device.");
+        const int n = std::strcmp(argv[1], "512") == 0 ? 512 : 896;
+        for (ggml_type type : {GGML_TYPE_IQ2_XS, GGML_TYPE_IQ2_S, GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ3_S, GGML_TYPE_IQ1_S,
+                              GGML_TYPE_IQ1_M, GGML_TYPE_IQ3_XXS}) {
+            check(backend.get(), type, n);
+        }
+    } catch (const std::exception & error) {
+        std::fprintf(stderr, "%s\n", error.what());
+        return 1;
+    }
+}
