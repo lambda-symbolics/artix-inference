@@ -215,3 +215,14 @@ The [fixture](../bench/routed-f16-check.cpp) checked seven IQ types at both toke
 | 2 | F16 | 94.590 s | 94.798 s | 1,123 MiB | 4.767 GiB |
 
 I measured 0.532 s less prefill in one pair. Both runs processed 172,016 uncached tokens and passed the exact retrievals, count and ticket. Both cached returns needed 23 new tokens in each arm. The F16 run had 223 MiB less sampled free VRAM. One pair does not establish a repeatable gain or a fixed memory cost. I restored the `c4e00d0` production worker after each arm.
+
+## Try F16 activations for eight dense shapes at 896
+
+I tested [an opt-in F16 preference](https://github.com/lambda-symbolics/llama.cpp/commit/bea3e80ad118d0bff0e2545e30a97f5702c0c05e) on `c4e00d0`. I used the same Vulkan library in both arms. In a separate trace at 896 tokens, all eight selected shapes switched from Q8_1 to the aligned F16 pipeline. Those were the six long Q4_K and Q5_K shapes and both shared Q8_0 shapes from the sweep. The Q6_K and short Q5_K shapes were excluded.
+
+| Order | Preference | Cold prefill | Cold request | Minimum free VRAM | Minimum MemAvailable |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 1 | Default | 95.719 s | 95.911 s | 1,060 MiB | 4.805 GiB |
+| 2 | F16 | 95.123 s | 95.314 s | 1,099 MiB | 4.824 GiB |
+
+Both arms processed 172,016 uncached tokens and passed the exact retrievals, count and ticket. Both cached returns needed 23 new tokens in each arm. I measured 0.595 s less prefill in one pair, compared with the 1.65 s estimate from isolated products. I did not repeat the pair or deploy the preference. I verified the restored production worker after each arm.
