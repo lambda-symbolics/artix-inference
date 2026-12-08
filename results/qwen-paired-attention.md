@@ -64,3 +64,9 @@ I compared the original merge in `5b7c8cc` with the rank merge in `47e3a2f`. I k
 Mean engine prefill was 90.372 s with the original merge and 90.694 s with the rank merge. At 78,176 new tokens the means were 38.225 s and 38.024 s, respectively. The full-window timings do not establish an end-to-end gain from the rank merge.
 
 In a separate traced run I measured 89.890 s of engine prefill and 90.146 s over HTTP. I counted 2,420 paired dispatches, up to 170,496 KV cells. I did not repeat the sub-90 s engine result in the untraced comparison. All five runs passed the exact retrievals, count and ticket. Both cache returns in every run processed 23 new tokens. I verified the restored production service with Majorana loaded. I did not deploy either merge.
+
+## Keep paired queries in registers
+
+I used [the register variant](https://github.com/lambda-symbolics/llama.cpp/commit/0383b01) in the [paired fixture](https://github.com/lambda-symbolics/llama.cpp/commit/b5a15cf). I kept the original union merge and F16 K/V staging. Both variants returned identical output on the edge cases and the same ten captured layers. The fixture passed 42 edge and 70 captured-row CPU comparisons across all arms.
+
+The mean of ten layer medians rose from 5.813 to 8.433 ms for attention alone and from 6.799 to 9.313 ms with the merge and conversion included. The register variant was slower on every layer. The lowest samples were 3,033.418 MiB of free VRAM and 13.216 GiB of MemAvailable. I did not enable the register variant in the model backend.
