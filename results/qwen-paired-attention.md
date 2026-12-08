@@ -49,3 +49,18 @@ I compared the original union against llama.cpp `47e3a2f` in the same fixture ru
 | Full | 6.803 ms | 6.590 ms |
 
 The merge took 61.6% less time. The full fixture took 3.13% less time. The two F16 unions returned identical output on the edge cases and all ten captured layers. The fixture passed 42 edge and 70 captured-row CPU comparisons across all arms. The lowest samples were 3,033.703 MiB of free VRAM and 13.171 GiB of MemAvailable. These are fixture measurements. I did not deploy the new merge.
+
+## Measure the rank merge in Qwen
+
+I compared the original merge in `5b7c8cc` with the rank merge in `47e3a2f`. I kept pairing enabled in all four runs and changed only the merge shader. I used the same settings and gates as in the previous full-window comparison.
+
+| Arm | Merge | Engine prefill at 172,016 tokens (s) | HTTP (s) | Minimum free VRAM (MiB) | Minimum MemAvailable (GiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A1 | Original | 90.309 | 90.570 | 1,483.395 | 4.752 |
+| B1 | Rank | 91.360 | 91.618 | 1,399.121 | 4.809 |
+| B2 | Rank | 90.029 | 90.291 | 1,336.121 | 4.736 |
+| A2 | Original | 90.436 | 90.685 | 1,353.629 | 4.773 |
+
+Mean engine prefill was 90.372 s with the original merge and 90.694 s with the rank merge. At 78,176 new tokens the means were 38.225 s and 38.024 s, respectively. The full-window timings do not establish an end-to-end gain from the rank merge.
+
+In a separate traced run I measured 89.890 s of engine prefill and 90.146 s over HTTP. I counted 2,420 paired dispatches, up to 170,496 KV cells. I did not repeat the sub-90 s engine result in the untraced comparison. All five runs passed the exact retrievals, count and ticket. Both cache returns in every run processed 23 new tokens. I verified the restored production service with Majorana loaded. I did not deploy either merge.
