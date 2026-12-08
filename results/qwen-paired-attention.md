@@ -76,3 +76,16 @@ The mean of ten layer medians rose from 5.813 to 8.433 ms for attention alone an
 In [the reuse variant](https://github.com/lambda-symbolics/llama.cpp/commit/e698240), I fetch the selected cell indices before each dimension loop and reuse them as I read the keys and values. I kept the original union merge and F16 K/V staging. Both arms returned identical output on the edge cases and the same ten captured layers. The [fixture](https://github.com/lambda-symbolics/llama.cpp/commit/0443d2d) passed 42 edge and 70 captured-row CPU comparisons across all arms.
 
 The mean of ten layer medians fell from 5.801 to 5.092 ms for attention alone, a reduction of 12.2%. With the merge and conversion included, it fell from 6.809 to 6.130 ms, a reduction of 10.0%. The lowest samples were 3,033.512 MiB of free VRAM and 13.188 GiB of MemAvailable. These are fixture measurements.
+
+### Measure reuse in Qwen
+
+I used the same private Vulkan library in all four untraced runs. I kept pairing enabled and set `GGML_VK_TRY_QSA_REUSE_PAIRED_ROWS=1` in B1 and B2. The [Vulkan integration](https://github.com/lambda-symbolics/llama.cpp/commit/cf13b52) passed eight comparisons against the CPU in each arm. The maximum absolute error was 0.002452 in both arms. In a separate traced run I verified 2,420 dispatches with reuse enabled, up to 170,496 KV cells. I excluded that run from the table.
+
+| Arm | Reuse | Engine prefill at 172,016 uncached tokens (s) | HTTP (s) | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A1 | Off | 90.271 | 90.535 | 1,395.633 | 4.734 |
+| B1 | On | 88.827 | 89.084 | 1,465.691 | 4.723 |
+| B2 | On | 88.984 | 89.251 | 1,623.129 | 4.728 |
+| A2 | Off | 90.344 | 90.594 | 1,528.957 | 4.700 |
+
+Mean engine prefill fell from 90.308 s to 88.906 s (1.55%). Mean HTTP time fell from 90.564 s to 89.167 s (1.54%). Both candidate runs took less than 90 s by either measure. The exact retrievals, count and ticket passed in all runs. Each return processed 23 new tokens. I independently verified the restored production service with Majorana loaded. I did not deploy the reuse variant.
