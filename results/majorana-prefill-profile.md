@@ -68,7 +68,20 @@ I tested [a host-side fill](https://github.com/lambda-symbolics/llama.cpp/commit
 
 At 172,288 cells and 256 queries, the median time to allocate and fill the index matrix on the development laptop fell from 41.402 ms to 20.057 ms. At 65,536 cells it fell from 16.001 ms to 7.904 ms. I compared the complete matrices after all timed fills. The registered regression test and the sanitizer run also passed. These CPU timings do not include the upload and do not measure prefill on Artix.
 
-I ran the same fixture on the Artix CPU. The median fell from 93.538 ms to 61.381 ms at 172,288 cells and from 35.647 ms to 23.615 ms at 65,536 cells. The complete matrices matched again. The fixture measures allocation and fill without upload. I have not measured the effect on full-window prefill.
+I ran the same fixture on the Artix CPU. The median fell from 93.538 ms to 61.381 ms at 172,288 cells and from 35.647 ms to 23.615 ms at 65,536 cells. The complete matrices matched again. The fixture measures allocation and fill without upload.
+
+### Full-window prefix fill comparison
+
+I used the same libraries in all four runs. F16 history staging was enabled throughout. I enabled `LLAMA_TRY_REL_POS_PREFIX_FILL` in B1 and B2. At batch 512 and microbatch 256, all four runs retrieved the exact answer after 172,063 uncached tokens and passed the ticket round trip. All four runs generated 138 tokens.
+
+| Run | Engine prefill (s) | HTTP (s) | Decode (tok/s) | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1 | 335.748 | 339.476 | 39.915 | 1,929.148 | 12.953 |
+| B1 | 334.447 | 338.159 | 40.251 | 1,945.406 | 13.095 |
+| B2 | 332.925 | 336.617 | 40.117 | 1,947.410 | 13.139 |
+| A2 | 344.530 | 348.220 | 40.115 | 1,948.891 | 13.088 |
+
+Mean engine prefill was 340.139 s in the control and 333.686 s in the candidate (1.90% lower). Mean HTTP time was 343.848 s and 337.388 s (1.88% lower). Both candidate runs were faster than both controls. The control runs differed by 8.782 s, so this trial does not give a precise estimate of the gain. I verified the restored production worker and did not deploy the change.
 
 ## Measure the stock Q2_K routed projection
 
