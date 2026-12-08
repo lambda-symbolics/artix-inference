@@ -93,6 +93,18 @@ sh deploy-radix-hc.sh rollback
 
 Both commands take the GPU lock, verify that the loaded worker is idle before stopping the service, and verify the worker after the restart. The restart clears warm prompt state. If the deployment check fails while the server is busy, the next start uses the saved profile. Verify the live worker before assuming that the rollback took effect.
 
+## Deploy the combined GSQ prefill changes
+
+Start from the `c4e00d0` radix and F16 hyper-connection profile. On the tested host, use [deploy-combined.sh](deploy-combined.sh) with the qualified `cda4d15` library. Set `LLAMA_URL` to the WireGuard origin and `A` and `B` to the absolute paths of the qualified replay fixtures. Run as root beside the pinned `bench` files:
+
+```sh
+sh deploy-combined.sh deploy /absolute/path/to/libggml-vulkan.so.1
+```
+
+The `router-lru-gsq-combined-176128` profile changes the Vulkan library and enables the routed and dense F16 flags. The cache and model preset are unchanged. During the restart and live replay, reserve the service and run the script independently of the SSH connection. A restart clears warm prompt state.
+
+To inspect the loaded worker without a restart, run `sh deploy-combined.sh verify` with the same `LLAMA_URL`. To restore `c4e00d0`, reserve the service and run `sh deploy-combined.sh rollback`. If the worker is busy, verify the live profile separately from the configuration file on disk.
+
 ## Connect from Autolith
 
 Add [the provider forms](configs/autolith-init.lisp) to your Autolith `init.lisp` on each client. Replace `192.0.2.1` there as well. Choose `artix/qwen4-35b-a3b` or `artix/inkling-2-mini`. The local tests used low reasoning effort. For clients that take an OpenAI base URL instead of a completion endpoint, use `http://192.0.2.1:8080/v1` with your own address.
