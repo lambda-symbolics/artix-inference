@@ -110,3 +110,16 @@ The mean of the two medians fell by 1.26% for balanced routing and 0.73% for ske
 At 172,288 KV cells and 256 queries, the dense I32 index matrix occupies 168.25 MiB. The [packed input](https://github.com/lambda-symbolics/llama.cpp/commit/5950c13) occupies 0.658 MiB. It contains one position per key and query. The attention kernel derives the same bias bin from those positions. These sizes describe the input tensors, not the measured memory traffic.
 
 I tested five synthetic cases on the CPU and Intel Xe Vulkan. The packed and dense outputs matched bit for bit on each backend. The largest absolute difference between Intel Xe and the CPU was 0.000525391. I also compared every host index at 65,536 and 172,288 KV cells and 256 queries.
+
+### RX 7800 XT attention fixture
+
+I compared packed and dense bias inputs in five synthetic cases on the RX 7800 XT. The outputs matched bit for bit both with and without F16 staging. The largest absolute difference from the CPU was 0.000338 without staging and 0.000312 with staging. The trace confirmed staged F16 and a 64 by 32 tile at 2,048 and 4,096 KV cells.
+
+| KV cells | Dense A1 (ms) | Packed B1 (ms) | Packed B2 (ms) | Dense A2 (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 8,192 | 1.529 | 2.765 | 2.749 | 2.748 |
+| 65,536 | 13.829 | 13.432 | 13.114 | 13.864 |
+| 131,072 | 27.843 | 25.378 | 25.086 | 27.586 |
+| 172,288 | 33.455 | 31.967 | 32.011 | 32.943 |
+
+All timed runs used F16 staging and 256 queries. Each entry is the median of seven graph executions after three warm-ups. The timings include conversion and exclude input upload. At 172,288 KV cells, the mean of the two medians fell from 33.199 ms to 31.989 ms (3.64%). At 8,192 cells, the two dense runs varied by 1.219 ms, and the packed input did not improve the timing there. The lowest samples during the build and fixtures were 2,237.434 MiB of free VRAM and 10.794 GiB of MemAvailable. I verified the production worker after these tests.
