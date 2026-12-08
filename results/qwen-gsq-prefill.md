@@ -306,3 +306,14 @@ I deployed `cda4d15` under `router-lru-gsq-combined-176128`. I kept cache `692c8
 I measured 2.443 s less prefill than in the previous live run. Both cache returns needed 23 new tokens and took 1.716 s and 1.502 s over HTTP. The exact retrievals, count and ticket passed. The count used 328 generated tokens at 77.82 tok/s in this run. The two live measurements were taken on different days. The isolated pair above is the comparison that holds the worker configuration fixed apart from the candidate changes.
 
 Use [the combined deployment procedure](../SETUP.md#deploy-the-combined-gsq-prefill-changes) to verify the profile or restore `c4e00d0`.
+
+## Measure compact attention on the combined build
+
+I compared compact attention on and off in [`9d4e12d`](https://github.com/lambda-symbolics/llama.cpp/commit/9d4e12d), which adds the compact path to `cda4d15`. Both workers used 896 / 896, one 176,128-token slot and cache `692c855`. The timed pair ran without tracing.
+
+| Compact attention | Cold prefill | Cold request | Minimum free VRAM | Minimum MemAvailable |
+| --- | ---: | ---: | ---: | ---: |
+| Off | 92.595172 s | 92.804772 s | 1,022.105 MiB | 4.806 GiB |
+| On | 92.301656 s | 92.523194 s | 1,630.465 MiB | 4.782 GiB |
+
+I measured **608.360 MiB more free VRAM** with compact attention. Cold prefill differed by 0.294 s in one pair. Both runs passed exact retrieval, the two 23-token cache returns, the count and the ticket round trip. In a separate traced run I counted 2,620 compact dispatches. Ten used 896 queries and at least 170,000 cache cells. Both compact fixtures passed on CPU and Vulkan. I verified the restored `cda4d15` router.
