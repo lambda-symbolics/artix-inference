@@ -1,0 +1,13 @@
+# Check FP16 GDN on the RX 7800 XT
+
+I tested the Vulkan FP16 V32 route from llama.cpp `3f2351d` against the CPU reference. The fixtures used state width 128, 16 Q/K heads, 32 V heads and one sequence. At both 896 and 1024 tokens I checked regular prefill, prefill with a mild decay gate, replay of four pending tokens and replay with `keep` set.
+
+| Vulkan route | Tests passed | Largest output NMSE | Largest state NMSE |
+| --- | ---: | ---: | ---: |
+| Scan | 8/8 | 2.95 × 10⁻¹⁴ | 1.44 × 10⁻¹⁴ |
+| FP16 without scaling | 2/8 | 2.35 × 10⁻⁷ | 1.79 × 10⁻⁷ |
+| FP16 with scaling | 8/8 | 9.03 × 10⁻¹³ | 2.22 × 10⁻¹² |
+
+I kept the existing NMSE limit of 10⁻⁷ and checked the output and final state separately against the same limit. The FP16 shader stores the low parts of the operands at 1024 times their original scale. It applies the inverse scale to the FP32 cross products and to the low part of the solved delta before updating the recurrent state. Both regular and replay FP16 pipelines ran at both widths. The two `keep` cases used scan in all three runs.
+
+I verified that production returned to the original router after the test. This run measured accuracy and dispatch, not speed or full-model fit.
