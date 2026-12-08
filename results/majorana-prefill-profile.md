@@ -20,3 +20,18 @@ I summed 29 complete timing blocks from the worker. They include the ticket and 
 | One query | 1.451 | 11,376 |
 
 Of the 158.269 GPU s in the deep multiquery group, 67.089 s came from calls with at least 131,072 KV cells. The largest KV extent was 172,288 cells, including padding. This points to deep attention as the first kernel to test. The operation labels include tensor shapes but do not distinguish the CM1 shader variants or measure the time spent building relative-bias indices on the CPU.
+
+## Fold five queries into one GQA tile
+
+I compared the stock CM1 dispatch with [a five-query fold](https://github.com/lambda-symbolics/llama.cpp/commit/b4a00f7) at width 128, with 24 query heads, eight KV heads and 1,025 indexed bias bins. Both arms read mixed Q8_0 K and Q4_0 V directly and use F32 accumulation. The stock backend does not register the Q4_0 history conversion needed to stage both histories in F16. In the folded arm I built one mask summary per five queries instead of per 16.
+
+The [fixture](https://github.com/lambda-symbolics/llama.cpp/blob/5c687e2/tests/test-majorana-attn.cpp) passed four CPU comparisons in each arm, including empty rows, sinks and partial tiles. The largest absolute error was 0.000338. The trace confirmed one token per tile in the control and five in the candidate at 2,048 and 4,096 KV cells.
+
+| KV cells | Stock A1 (ms) | Folded B1 (ms) | Folded B2 (ms) | Stock A2 (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 8,192 | 2.587 | 4.710 | 4.712 | 4.373 |
+| 65,536 | 22.583 | 23.364 | 23.278 | 21.294 |
+| 131,072 | 42.768 | 46.524 | 46.457 | 42.624 |
+| 172,288 | 55.536 | 60.332 | 60.180 | 55.657 |
+
+Each entry is the median of seven untraced attention graph executions at 256 queries, after three warm-ups. The fold took 8.38% longer at the deepest extent, comparing the mean of the two medians in each arm. The lowest samples were 2,910.262 MiB of free VRAM and 12.376 GiB of MemAvailable. I verified the production worker after the fixture. I did not run the fold on a full model request or deploy it.
