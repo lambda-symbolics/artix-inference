@@ -37,3 +37,15 @@ I ran four fresh Qwen workers on the RX 7800 XT in off/on/on/off order. All four
 Both paired runs were faster than both controls. Mean engine prefill fell from 92.867 s to 90.426 s, a reduction of 2.441 s (2.63%). At 78,176 new tokens it fell from 39.046 s to 38.082 s (2.47%). The 16.3% kernel result above is separate. Neither paired run reached 90 s at 172,016 tokens.
 
 Every arm passed the exact retrievals, count and ticket. Both cache returns in each arm processed 23 new tokens. I restored and independently checked the original service with Majorana loaded. I did not deploy the paired backend.
+
+## Partition the list merge by rank
+
+I compared the original union against llama.cpp `47e3a2f` in the same fixture run on the RX 7800 XT. I split the ordered merge into one range per lane. Each lane searches for the start of the range and merges the entries in order. The attention pipeline and F16 staging were identical. The table gives the mean of ten layer medians on the same captured rows used above.
+
+| Stage | Original union | Rank-partitioned union |
+| --- | ---: | ---: |
+| Merge and barrier | 0.334 ms | 0.129 ms |
+| Attention | 5.798 ms | 5.787 ms |
+| Full | 6.803 ms | 6.590 ms |
+
+The merge took 61.6% less time. The full fixture took 3.13% less time. The two F16 unions returned identical output on the edge cases and all ten captured layers. The fixture passed 42 edge and 70 captured-row CPU comparisons across all arms. The lowest samples were 3,033.703 MiB of free VRAM and 13.171 GiB of MemAvailable. These are fixture measurements. I did not deploy the new merge.
