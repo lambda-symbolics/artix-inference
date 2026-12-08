@@ -35,3 +35,16 @@ The [fixture](https://github.com/lambda-symbolics/llama.cpp/blob/5c687e2/tests/t
 | 172,288 | 55.536 | 60.332 | 60.180 | 55.657 |
 
 Each entry is the median of seven untraced attention graph executions at 256 queries, after three warm-ups. The fold took 8.38% longer at the deepest extent, comparing the mean of the two medians in each arm. The lowest samples were 2,910.262 MiB of free VRAM and 12.376 GiB of MemAvailable. I verified the production worker after the fixture. I did not run the fold on a full model request or deploy it.
+
+## Stage the mixed cache in F16
+
+I tested [an opt-in conversion](https://github.com/lambda-symbolics/llama.cpp/commit/48cc74f) without the five-query fold. It converts the existing Q8_0 and Q4_0 cache to F16 scratch before attention. This lets CM1 use a tile with 64 query rows and 32 key columns. The stock path decodes the cache in the attention shader and uses 16 query rows and 64 key columns. Both arms use F32 accumulation.
+
+| KV cells | Stock A1 (ms) | Staged B1 (ms) | Staged B2 (ms) | Stock A2 (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 8,192 | 2.595 | 2.754 | 2.760 | 4.452 |
+| 65,536 | 22.614 | 13.778 | 13.761 | 21.552 |
+| 131,072 | 42.334 | 27.594 | 27.792 | 42.820 |
+| 172,288 | 55.692 | 33.471 | 31.292 | 55.721 |
+
+Each entry is the median of seven graph executions at 256 queries, after three warm-ups. The timings include conversion. At 172,288 KV cells, the mean of the two medians fell from 55.706 ms to 32.381 ms, a reduction of 41.9%. All eight CPU comparisons passed, and the trace confirmed staged F16 at 2,048 and 4,096 KV cells in the candidate. The lowest samples were 2,237.242 MiB of free VRAM and 12.351 GiB of MemAvailable. These measurements do not establish the full-model speedup.
