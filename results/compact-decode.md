@@ -19,4 +19,20 @@ I used the same build and flags for all four arms except for `LLAMA_TRY_COMPACT_
 
 I measured 79.76 tokens/s with compact decode off and 86.99 tokens/s with it on, using 256 tokens divided by the summed decode time for each setting. That is a 9.1% gain in this run. I verified the engine, Vulkan library and model mappings for all four arms. The sampled VRAM minima varied between repeats, so I did not infer a VRAM saving from them.
 
-I verified that production was restored with compact prefill enabled and compact decode disabled. The benchmark measures decode execution rather than text correctness. Before a rollout, run a separate exact full-window service replay that checks alternating cache returns and resource margins.
+I verified that production was restored with compact prefill enabled and compact decode disabled. The benchmark measures decode execution rather than text correctness.
+
+## Isolated router replay
+
+I replayed the full window on a loopback router with compact prefill and compact decode enabled. I used the production presets and verified the mapped engine, Vulkan and cache libraries. The Qwen run passed both exact retrievals and their cache returns, the exact count, and the ticket round trip.
+
+| Request | New tokens | Cached tokens | Generated tokens | Engine prefill (s) | Engine decode (s) | HTTP (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 172,016 | 0 | 12 | 92.287 | 0.184 | 92.514 |
+| B1 | 78,176 | 13 | 12 | 39.197 | 0.173 | 41.709 |
+| A2 | 23 | 172,027 | 20 | 0.348 | 0.300 | 2.216 |
+| B2 | 23 | 78,200 | 18 | 0.236 | 0.246 | 2.038 |
+| A-count | 34 | 172,069 | 328 | 0.313 | 3.954 | 5.268 |
+
+I switched to Inkling and then Majorana. I verified exact retrieval at 32k and a ticket round trip on both models before switching back to Qwen. Across 1,236 samples, I measured at least 962.383 MiB of free VRAM and 4.796 GiB of MemAvailable.
+
+I removed the loopback router and independently verified the restored production profile, mapped libraries, idle Qwen worker and disabled compact decode flag. I used this replay to check correctness and memory headroom. There was no matched service timing comparison and no rollout.
