@@ -91,3 +91,9 @@ I compared F32 and staged F16 input on the same Vulkan library from [the routed 
 | Skewed | 2.333 | 2.311 | 2.306 | 2.318 |
 
 The mean of the two medians fell by 1.26% for balanced routing and 0.73% for skewed routing. The stock path already used the cooperative matrix shader. I did not run a full-window test for this small fixture difference. I verified the production worker after the fixture.
+
+## Pack the key and query positions
+
+At 172,288 KV cells and 256 queries, the dense I32 index matrix occupies 168.25 MiB. The [packed input](https://github.com/lambda-symbolics/llama.cpp/commit/5950c13) occupies 0.658 MiB. It contains one position per key and query. The attention kernel derives the same bias bin from those positions. These sizes describe the input tensors, not the measured memory traffic.
+
+I tested five synthetic cases on the CPU and Intel Xe Vulkan. The packed and dense outputs matched bit for bit on each backend. The largest absolute difference between Intel Xe and the CPU was 0.000525391. I also compared every host index at 65,536 and 172,288 KV cells and 256 queries.
