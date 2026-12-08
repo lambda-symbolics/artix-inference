@@ -162,3 +162,18 @@ I used the [packed attention fixture](https://github.com/lambda-symbolics/llama.
 | 172,288 | 32.419 | 29.371 | 29.484 | 32.158 |
 
 Each entry is the median of seven attention graph executions at 256 queries after three warm-ups. The timings include F16 conversion and exclude input upload. The mean of the two medians fell by 9.99% at 131,072 cells and by 8.86% at 172,288 cells. The direct runs at 8,192 cells differed by 1.148 ms. The lowest samples were 2,405.027 MiB of free VRAM and 12.403 GiB of MemAvailable. I verified the production worker after the fixture.
+
+## Reuse the far bias for a tile
+
+I tested [far-bin reuse](https://github.com/lambda-symbolics/llama.cpp/commit/69362f3) with direct staged loads and packed positions. If the largest key position is at least 1,024 positions behind a query, the shader uses the same far bias for the whole tile. Otherwise it looks up the bias for each key. The test included reordered keys and positions at the ends of the signed 32-bit range.
+
+The packed and dense outputs matched bit for bit in five cases per arm on the RX 7800 XT. The maximum absolute difference from the CPU was 0.000348. The trace confirmed that the far-bin path was selected in the candidate at 2,048 and 4,096 KV cells.
+
+| KV cells | Control A1 (ms) | Reuse B1 (ms) | Reuse B2 (ms) | Control A2 (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 8,192 | 1.614 | 2.609 | 2.611 | 2.752 |
+| 65,536 | 13.133 | 12.138 | 12.123 | 12.636 |
+| 131,072 | 25.096 | 22.064 | 21.947 | 25.413 |
+| 172,288 | 32.141 | 28.207 | 28.356 | 32.117 |
+
+Each entry is the median of seven attention graph executions at 256 queries after three warm-ups. The timings include F16 conversion and exclude input upload. At 172,288 cells the mean fell from 32.129 ms to 28.282 ms (11.98%). The controls differed by 1.138 ms at 8,192 cells. The lowest samples during the build and fixture were 1,893.023 MiB of free VRAM and 10.546 GiB of MemAvailable. I verified the production worker after the fixture.
