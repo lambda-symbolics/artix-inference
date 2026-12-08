@@ -28,3 +28,20 @@ The server maps libllama INFO messages to verbosity 4. At verbosity 3 the Qwen t
 I repeated the short trial at verbosity 4 using the same libraries and model preset. I verified one 57.28 MiB Vulkan sidecar allocation for Qwen. The Qwen ticket passed. Inkling and Majorana each passed an exact retrieval at about 4,096 uncached tokens and a ticket round trip. I verified ordinary Vulkan KV and compute allocation messages for both models and no additional sidecar allocation. I measured at least 959.109 MiB of free VRAM and 13.157 GiB of MemAvailable in 264 samples.
 
 I verified that production had restarted with the prior Majorana alias and the original libraries and profile. This test measures the allocation and checks alias isolation. It does not measure a speed change.
+
+## Compare full-window timing with the sidecar off and on
+
+I ran four fresh Qwen workers in off/on/on/off order. All four used the same `a25e99e` libraries and the same 896/896 preset. I kept compact prefill on, compact decode and MTP off, and Vulkan tracing off. I checked that both on arms allocated 57.28 MiB for the sidecar and that neither off arm allocated it.
+
+| Arm | Sidecar | Engine prefill at 172,016 tokens (s) | Engine prefill at 78,176 new tokens (s) | Minimum free VRAM (MiB) | Minimum MemAvailable (GiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A1 | Off | 92.487 | 39.020 | 1,326.465 | 4.803 |
+| B1 | On | 93.433 | 39.223 | 1,592.160 | 4.798 |
+| B2 | On | 93.638 | 39.249 | 1,591.898 | 4.759 |
+| A2 | Off | 92.647 | 39.060 | 1,437.961 | 4.721 |
+
+Both on arms took longer for prefill than both off arms at both lengths. At 172,016 uncached tokens the mean rose from 92.567 s to 93.536 s (+1.05%). At 78,176 new tokens it rose from 39.040 s to 39.236 s (+0.50%). Both cache returns processed 23 new tokens in all four arms. The retrievals, count and ticket passed in all four arms.
+
+The logged model and KV buffer sizes were identical. The logged compute buffer increased from 410.16 to 410.33 MiB, in addition to the 57.28 MiB sidecar. I sampled more free VRAM in the on arms despite those increases. These are whole-board minima across each replay. The logged allocations do not explain the difference. The count request was a correctness check, not a dedicated decode benchmark.
+
+I verified that production had restarted with the prior Majorana alias and the original profile, libraries, flags and listener. I left the sidecar disabled because I measured no prefill benefit. I did not exercise graph failure, multi-sequence fallback, position shifts or position division in this comparison.
