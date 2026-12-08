@@ -123,3 +123,18 @@ I compared packed and dense bias inputs in five synthetic cases on the RX 7800 X
 | 172,288 | 33.455 | 31.967 | 32.011 | 32.943 |
 
 All timed runs used F16 staging and 256 queries. Each entry is the median of seven graph executions after three warm-ups. The timings include conversion and exclude input upload. At 172,288 KV cells, the mean of the two medians fell from 33.199 ms to 31.989 ms (3.64%). At 8,192 cells, the two dense runs varied by 1.219 ms, and the packed input did not improve the timing there. The lowest samples during the build and fixtures were 2,237.434 MiB of free VRAM and 10.794 GiB of MemAvailable. I verified the production worker after these tests.
+
+### Full-window packed position comparison
+
+I tested [packed positions in the model graph](https://github.com/lambda-symbolics/llama.cpp/commit/705f261) at batch 512 and microbatch 256. All four runs used the same libraries and F16 history staging. I set `LLAMA_TRY_REL_POS_AXES=1` in B1 and B2. The packed input was used for eligible Vulkan global prefill layers. The sliding-window layers and single-token decode used dense indices.
+
+In a separate short run I verified that the packed tensor was used by Vulkan attention. I disabled tracing for the four timed runs. Each run retrieved the exact answer after 172,063 uncached tokens, passed the ticket round trip and generated 138 tokens.
+
+| Run | Engine prefill (s) | HTTP (s) | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | ---: | ---: | ---: | ---: |
+| A1 | 348.280 | 351.996 | 1,969.406 | 12.988 |
+| B1 | 277.355 | 281.067 | 2,148.730 | 13.262 |
+| B2 | 277.069 | 280.776 | 2,106.723 | 13.243 |
+| A2 | 349.655 | 353.358 | 1,983.102 | 13.001 |
+
+Mean engine prefill fell from 348.967 s to 277.212 s (20.56%). Mean HTTP time fell from 352.677 s to 280.922 s (20.35%). Unlike the fixture, the model timings include preparing the bias input and transferring it to the GPU. I did not time those costs separately. I verified the restored production worker and did not deploy the change.
