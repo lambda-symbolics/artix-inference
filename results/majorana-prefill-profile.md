@@ -47,7 +47,20 @@ I tested [an opt-in conversion](https://github.com/lambda-symbolics/llama.cpp/co
 | 131,072 | 42.334 | 27.594 | 27.792 | 42.820 |
 | 172,288 | 55.692 | 33.471 | 31.292 | 55.721 |
 
-Each entry is the median of seven graph executions at 256 queries, after three warm-ups. The timings include conversion. At 172,288 KV cells, the mean of the two medians fell from 55.706 ms to 32.381 ms, a reduction of 41.9%. All eight CPU comparisons passed, and the trace confirmed staged F16 at 2,048 and 4,096 KV cells in the candidate. The lowest samples were 2,237.242 MiB of free VRAM and 12.351 GiB of MemAvailable. These measurements do not establish the full-model speedup.
+Each entry is the median of seven graph executions at 256 queries, after three warm-ups. The timings include conversion. At 172,288 KV cells, the mean of the two medians fell from 55.706 ms to 32.381 ms, a reduction of 41.9%. All eight CPU comparisons passed, and the trace confirmed staged F16 at 2,048 and 4,096 KV cells in the candidate. The lowest samples were 2,237.242 MiB of free VRAM and 12.351 GiB of MemAvailable.
+
+### Full-window staging comparison
+
+I used the same private Vulkan library in all four untraced runs. I enabled `GGML_VK_TRY_MAJORANA_STAGE_Q4` in B1 and B2. The worker used batch 512 and microbatch 256. All four runs passed the ticket round trip and retrieved the exact answer after 172,063 uncached tokens.
+
+| Run | Engine prefill (s) | HTTP (s) | Decode (tok/s) | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1 | 408.347 | 412.071 | 39.869 | 3,274.332 | 12.909 |
+| B1 | 349.154 | 352.871 | 39.935 | 1,994.891 | 12.937 |
+| B2 | 349.147 | 352.865 | 39.928 | 1,944.867 | 13.005 |
+| A2 | 411.640 | 415.361 | 39.916 | 3,273.832 | 13.006 |
+
+Mean engine prefill fell from 409.993 s to 349.151 s (14.84%). Mean HTTP time fell from 413.716 s to 352.868 s (14.71%). All four runs generated 138 tokens. I used the controls in this trial for the comparison because the earlier uninstrumented run was not part of this test. After the trial I independently verified the production alias, settings, libraries and listener. I did not deploy F16 staging.
 
 ## Fill the relative-position indices from a contiguous prefix
 
