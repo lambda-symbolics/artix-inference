@@ -15,4 +15,25 @@ Across ten layers, the union reduced logical visits from 18,363,520 to 13,641,52
 
 All 60 CPU comparisons passed. The largest absolute error against the CPU was 0.000305, and the largest normalized mean squared error against the original Q8_0 control was 3.58 × 10⁻⁶ when rounded up. Capture sampled at least 1,219.7 MiB free VRAM and 13.614 GiB MemAvailable. I verified the original production service with Majorana loaded before running the standalone replay. The replay sampled at least 3,033.6 MiB free VRAM and 13.306 GiB MemAvailable.
 
-This test establishes a kernel gain on real row lists. It does not measure end-to-end prefill. The next comparison needs the same model, profile and full-window requests on a private build, with the paired route verified separately from timing.
+This test measures the attention kernel on real row lists. It does not measure end-to-end prefill.
+
+## Verify the paired route in Qwen
+
+I tested the opt-in Vulkan backend from `5b7c8cc` against CPU attention with the graph test from `755e37e`. The generated-row case used the Qwen tensor layout at 16,384 KV cells and 896 queries. The largest absolute error was 0.002452 in both arms. With pairing on, Vulkan dispatched 448 pairs in one split after staging the K/V as F16. The 64-query case at 176,128 KV cells still passed on the original route.
+
+I then ran a separate traced full-window replay on Qwen. Vulkan reported 2,420 paired dispatches, up to 170,496 KV cells. All used 896 queries, staged F16 and one split. The exact retrievals, count and ticket passed. Both cache returns processed 23 new tokens. Free VRAM and MemAvailable stayed above the resource floors. I excluded this traced run from the latency comparison.
+
+## Measure full-window prefill without tracing
+
+I ran four fresh Qwen workers on the RX 7800 XT in off/on/on/off order. All four used the same private Vulkan library, the other engine libraries from `b81a7a0`, and server cache `692c855`. The workers used one 176,128-token slot, batch and microbatch 896, six threads, Q8_0 K/V storage and a 768-token reasoning cap. Compact attention staged K/V as F16 in both arms. Only pairing changed.
+
+| Arm | Pairing | Engine prefill at 172,016 tokens (s) | HTTP (s) | Minimum free VRAM (MiB) | Minimum MemAvailable (GiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A1 | Off | 92.781 | 93.040 | 1,353.719 | 4.760 |
+| B1 | On | 90.148 | 90.381 | 1,353.934 | 4.784 |
+| B2 | On | 90.703 | 90.954 | 1,395.641 | 4.703 |
+| A2 | Off | 92.953 | 93.204 | 1,649.062 | 4.689 |
+
+Both paired runs were faster than both controls. Mean engine prefill fell from 92.867 s to 90.426 s, a reduction of 2.441 s (2.63%). At 78,176 new tokens it fell from 39.046 s to 38.082 s (2.47%). The 16.3% kernel result above is separate. Neither paired run reached 90 s at 172,016 tokens.
+
+Every arm passed the exact retrievals, count and ticket. Both cache returns in each arm processed 23 new tokens. I restored and independently checked the original service with Majorana loaded. I did not deploy the paired backend.
