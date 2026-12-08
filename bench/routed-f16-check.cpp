@@ -28,8 +28,11 @@ float sample(uint32_t & state) {
     return (static_cast<int>(state >> 16) - 32768) / 32768.0f;
 }
 
-void check(ggml_backend_t backend, ggml_type type, int n, bool skewed, bool perf) {
-    constexpr int m = 512, k = 2048, experts = 256, used = 8, banks = 4;
+void check(ggml_backend_t backend, ggml_type type, int n, bool skewed, bool perf, bool majorana = false) {
+    const int m = majorana ? 2304 : 512;
+    const int k = majorana ? 2304 : 2048;
+    const int experts = majorana ? 128 : 256;
+    constexpr int used = 8, banks = 4;
     const ggml_init_params params = {4 * ggml_tensor_overhead() + ggml_graph_overhead_custom(4, false), nullptr, true};
     const std::unique_ptr<ggml_context, decltype(&ggml_free)> ctx(ggml_init(params), ggml_free);
     require(ctx != nullptr, "Could not allocate the graph context.");
@@ -139,11 +142,12 @@ void check(ggml_backend_t backend, ggml_type type, int n, bool skewed, bool perf
 } // namespace
 
 int main(int argc, char ** argv) {
-    const bool routed_tile = argc == 4 && std::strcmp(argv[1], "896") == 0 &&
+    const bool majorana = argc == 4 && std::strcmp(argv[1], "majorana") == 0;
+    const bool routed_tile = argc == 4 && (majorana || std::strcmp(argv[1], "896") == 0) &&
             (std::strcmp(argv[2], "balanced") == 0 || std::strcmp(argv[2], "skewed") == 0) &&
             (std::strcmp(argv[3], "check") == 0 || std::strcmp(argv[3], "perf") == 0);
     if (!routed_tile && (argc != 2 || (std::strcmp(argv[1], "512") && std::strcmp(argv[1], "896")))) {
-        std::fprintf(stderr, "Usage: %s <512|896> or %s 896 <balanced|skewed> <check|perf>\n", argv[0], argv[0]);
+        std::fprintf(stderr, "Usage: %s <512|896> or %s <896|majorana> <balanced|skewed> <check|perf>\n", argv[0], argv[0]);
         return 2;
     }
     try {
@@ -153,7 +157,10 @@ int main(int argc, char ** argv) {
             ggml_backend_dev_init(ggml_backend_reg_dev_get(reg, 0), nullptr), ggml_backend_free);
         require(backend != nullptr, "Could not initialize the Vulkan device.");
         const int n = std::strcmp(argv[1], "512") == 0 ? 512 : 896;
-        if (routed_tile) {
+        if (majorana) {
+            check(backend.get(), GGML_TYPE_Q2_K, 256, std::strcmp(argv[2], "skewed") == 0,
+                  std::strcmp(argv[3], "perf") == 0, true);
+        } else if (routed_tile) {
             for (ggml_type type : {GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ3_S}) {
                 check(backend.get(), type, n, std::strcmp(argv[2], "skewed") == 0, std::strcmp(argv[3], "perf") == 0);
             }
