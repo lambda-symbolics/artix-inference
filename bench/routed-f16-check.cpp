@@ -28,7 +28,8 @@ float sample(uint32_t & state) {
     return (static_cast<int>(state >> 16) - 32768) / 32768.0f;
 }
 
-void check(ggml_backend_t backend, ggml_type type, int n, bool skewed, bool perf, bool majorana = false) {
+void check(ggml_backend_t backend, ggml_type type, int n, bool skewed, bool perf, bool majorana = false,
+           const char * output_path = nullptr) {
     const int m = majorana ? 2304 : 512;
     const int k = majorana ? 2304 : 2048;
     const int experts = majorana ? 128 : 256;
@@ -138,16 +139,26 @@ void check(ggml_backend_t backend, ggml_type type, int n, bool skewed, bool perf
     std::printf("%s M=%d N=%d K=%d finite=%zu CPU-samples=%d relative-RMS=%.8g\n",
                 ggml_type_name(type), m, n, k, output.size(), samples, rms);
     require(rms < 0.015, "The relative RMS error exceeds 1.5 percent.");
+    if (output_path != nullptr) {
+        std::FILE * file = std::fopen(output_path, "wb");
+        require(file != nullptr, "Could not open the fixture output file.");
+        const size_t written = std::fwrite(output.data(), sizeof(float), output.size(), file);
+        const int status = std::fclose(file);
+        require(written == output.size() && status == 0, "Could not write the fixture output.");
+    }
 }
 } // namespace
 
 int main(int argc, char ** argv) {
-    const bool majorana = argc == 4 && std::strcmp(argv[1], "majorana") == 0;
-    const bool routed_tile = argc == 4 && (majorana || std::strcmp(argv[1], "896") == 0) &&
+    const bool majorana = argc >= 4 && std::strcmp(argv[1], "majorana") == 0;
+    const bool write_output = majorana && argc == 5 && std::strcmp(argv[3], "check") == 0;
+    const bool routed_tile = (argc == 4 || write_output) && (majorana || std::strcmp(argv[1], "896") == 0) &&
             (std::strcmp(argv[2], "balanced") == 0 || std::strcmp(argv[2], "skewed") == 0) &&
             (std::strcmp(argv[3], "check") == 0 || std::strcmp(argv[3], "perf") == 0);
     if (!routed_tile && (argc != 2 || (std::strcmp(argv[1], "512") && std::strcmp(argv[1], "896")))) {
-        std::fprintf(stderr, "Usage: %s <512|896> or %s <896|majorana> <balanced|skewed> <check|perf>\n", argv[0], argv[0]);
+        std::fprintf(stderr, "Usage: %s <512|896>\n"
+                             "       %s <896|majorana> <balanced|skewed> <check|perf>\n"
+                             "       %s majorana <balanced|skewed> check <output-file>\n", argv[0], argv[0], argv[0]);
         return 2;
     }
     try {
@@ -159,7 +170,7 @@ int main(int argc, char ** argv) {
         const int n = std::strcmp(argv[1], "512") == 0 ? 512 : 896;
         if (majorana) {
             check(backend.get(), GGML_TYPE_Q2_K, 256, std::strcmp(argv[2], "skewed") == 0,
-                  std::strcmp(argv[3], "perf") == 0, true);
+                  std::strcmp(argv[3], "perf") == 0, true, write_output ? argv[4] : nullptr);
         } else if (routed_tile) {
             for (ggml_type type : {GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ3_S}) {
                 check(backend.get(), type, n, std::strcmp(argv[2], "skewed") == 0, std::strcmp(argv[3], "perf") == 0);
