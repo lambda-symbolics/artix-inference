@@ -80,3 +80,14 @@ I used the [routed fixture](../bench/routed-f16-check.cpp) with the stock `b81a7
 | Skewed | 2.331 | 3,872 | 0.005119 |
 
 Each median is from 17 untraced executions after three warm-ups. I checked that all 4,718,592 outputs were finite for each layout. The lowest samples across the bias and routed fixtures were 3,233.590 MiB of free VRAM and 13.182 GiB of MemAvailable. I ran both fixtures without stopping production.
+
+### Stage the routed activation in F16
+
+I compared F32 and staged F16 input on the same Vulkan library from [the routed experiment](https://github.com/lambda-symbolics/llama.cpp/commit/d7d1258). Both paths used a 64 by 64 output tile and F16 accumulation. The reported CPU error was the same in both arms for each layout. The graph timings include the F16 conversion.
+
+| Routing | F32 A1 (ms) | F16 B1 (ms) | F16 B2 (ms) | F32 A2 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Balanced | 2.334 | 2.311 | 2.327 | 2.363 |
+| Skewed | 2.333 | 2.311 | 2.306 | 2.318 |
+
+The mean of the two medians fell by 1.26% for balanced routing and 0.73% for skewed routing. The stock path already used the cooperative matrix shader. I did not run a full-window test for this small fixture difference. I verified the production worker after the fixture.
