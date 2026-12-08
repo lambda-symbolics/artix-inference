@@ -262,7 +262,7 @@ I tested [cda4d15](https://github.com/lambda-symbolics/llama.cpp/commit/cda4d157
 
 Both arms processed 172,016 uncached tokens and passed the exact retrievals, count and ticket. Both cached returns needed 23 new tokens in each arm. The count used 328 generated tokens in each arm. I verified the restored production worker after both runs.
 
-The controller shut down after the candidate finished. I recovered the complete candidate ledger and ran the missing control about 20 minutes later on the same Artix boot. I measured 3.236 s less cold prefill (3.4%) in that pair. The candidate was 2.194 s above the 90 s target. I did not repeat the pair or deploy the candidate.
+The controller shut down after the candidate finished. I recovered the complete candidate ledger and ran the missing control about 20 minutes later on the same Artix boot. I measured 3.236 s less cold prefill (3.4%) in that pair. The candidate was 2.194 s above the 90 s target. I did not repeat the isolated pair. The live replay is recorded below.
 
 ## Stage full rows for direct Q8 sparse attention
 
@@ -293,3 +293,16 @@ I verified both routes in the [fixture](../bench/routed-f16-check.cpp). The row 
 | IQ3_S | Skewed | 2.304–2.403 ms | 2.595–2.642 ms |
 
 I ran two blocks of 17 synchronized graphs per arm without tracing. The skewed IQ2_XXS ranges overlapped. The other cases were slower at 64 × 32. RADV reported 11,264 bytes of LDS for 64 × 32 and 14,336 for 64 × 64. The VGPR count rose from 96 to 144 without spills. I skipped full-model timing and verified the restored production worker.
+
+## Verify the combined build in production
+
+I deployed `cda4d15` under `router-lru-gsq-combined-176128`. I kept cache `692c855` and the GSQ-RCO preset at 896 / 896. I checked the mapped Vulkan and cache libraries, the worker settings for both aliases and the WireGuard listener. I checked an Inkling completion before loading a fresh Qwen worker.
+
+| Live Vulkan build | Uncached tokens | Cold prefill | Cold request | Minimum free VRAM | Minimum MemAvailable |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `c4e00d0` (previous live run) | 172,016 | 94.579271 s | 94.801092 s | 1,353 MiB | 4.797 GiB |
+| `cda4d15` | 172,016 | 92.135812 s | 92.351247 s | 1,106 MiB | 4.765 GiB |
+
+I measured 2.443 s less prefill than in the previous live run. Both cache returns needed 23 new tokens and took 1.716 s and 1.502 s over HTTP. The exact retrievals, count and ticket passed. The count used 328 generated tokens at 77.82 tok/s in this run. The two live measurements were taken on different days. The isolated pair above is the comparison that holds the worker configuration fixed apart from the candidate changes.
+
+Use [the combined deployment procedure](../SETUP.md#deploy-the-combined-gsq-prefill-changes) to verify the profile or restore `c4e00d0`.
