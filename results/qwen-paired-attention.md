@@ -70,3 +70,9 @@ In a separate traced run I measured 89.890 s of engine prefill and 90.146 s over
 I used [the register variant](https://github.com/lambda-symbolics/llama.cpp/commit/0383b01) in the [paired fixture](https://github.com/lambda-symbolics/llama.cpp/commit/b5a15cf). I kept the original union merge and F16 K/V staging. Both variants returned identical output on the edge cases and the same ten captured layers. The fixture passed 42 edge and 70 captured-row CPU comparisons across all arms.
 
 The mean of ten layer medians rose from 5.813 to 8.433 ms for attention alone and from 6.799 to 9.313 ms with the merge and conversion included. The register variant was slower on every layer. The lowest samples were 3,033.418 MiB of free VRAM and 13.216 GiB of MemAvailable. I did not enable the register variant in the model backend.
+
+## Reuse the paired cell indices
+
+In [the reuse variant](https://github.com/lambda-symbolics/llama.cpp/commit/e698240), I fetch the selected cell indices before each dimension loop and reuse them as I read the keys and values. I kept the original union merge and F16 K/V staging. Both arms returned identical output on the edge cases and the same ten captured layers. The [fixture](https://github.com/lambda-symbolics/llama.cpp/commit/0443d2d) passed 42 edge and 70 captured-row CPU comparisons across all arms.
+
+The mean of ten layer medians fell from 5.801 to 5.092 ms for attention alone, a reduction of 12.2%. With the merge and conversion included, it fell from 6.809 to 6.130 ms, a reduction of 10.0%. The lowest samples were 3,033.512 MiB of free VRAM and 13.188 GiB of MemAvailable. These are fixture measurements.
