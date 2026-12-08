@@ -138,3 +138,27 @@ In a separate short run I verified that the packed tensor was used by Vulkan att
 | A2 | 349.655 | 353.358 | 1,983.102 | 13.001 |
 
 Mean engine prefill fell from 348.967 s to 277.212 s (20.56%). Mean HTTP time fell from 352.677 s to 280.922 s (20.35%). Unlike the fixture, the model timings include preparing the bias input and transferring it to the GPU. I did not time those costs separately. I verified the restored production worker and did not deploy the change.
+
+## Narrow the Q2_K routed tile
+
+I tested a [32 by 16 output tile](https://github.com/lambda-symbolics/llama.cpp/commit/d23ad71) against the 64 by 64 tile on the RX 7800 XT. I kept F32 activations and F16 accumulation in both arms. The synthetic fixture used 256 tokens and the same projection shape as the earlier routed test. All 4,718,592 outputs matched bit for bit in both routing layouts. The relative RMS difference from the CPU was 0.005066 for balanced routing and 0.005119 for skewed routing.
+
+| Routing | Stock A1 (ms) | Narrow B1 (ms) | Narrow B2 (ms) | Stock A2 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| Balanced | 2.364712 | 2.330347 | 2.335938 | 2.345876 |
+| Skewed | 2.320007 | 2.188448 | 2.199098 | 2.318274 |
+
+Each entry is the median of 17 graph executions. The mean of the two medians fell by 0.94% for balanced routing and by 5.41% for skewed routing. The lowest samples were 3,238.816 MiB of free VRAM and 10.325 GiB of MemAvailable. I verified the production worker after the fixture. The timings do not establish a model speedup.
+
+## Share the staged key and value tiles
+
+I used the [packed attention fixture](https://github.com/lambda-symbolics/llama.cpp/blob/705f261/tests/test-majorana-attn.cpp) to compare direct F16 loads against loading each key and value tile once into workgroup memory. I selected the two paths with `GGML_VK_FORCE_FA_FLIP=direct` and `GGML_VK_FORCE_FA_FLIP=kvsep`. In each path, packed and dense bias outputs matched bit for bit in five cases. The maximum absolute difference from the CPU was 0.000312 in both paths.
+
+| KV cells | Direct A1 (ms) | Shared B1 (ms) | Shared B2 (ms) | Direct A2 (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 8,192 | 1.625 | 2.748 | 2.726 | 2.773 |
+| 65,536 | 12.935 | 12.399 | 12.567 | 13.067 |
+| 131,072 | 25.470 | 22.880 | 22.830 | 25.316 |
+| 172,288 | 32.419 | 29.371 | 29.484 | 32.158 |
+
+Each entry is the median of seven attention graph executions at 256 queries after three warm-ups. The timings include F16 conversion and exclude input upload. The mean of the two medians fell by 9.99% at 131,072 cells and by 8.86% at 172,288 cells. The direct runs at 8,192 cells differed by 1.148 ms. The lowest samples were 2,405.027 MiB of free VRAM and 12.403 GiB of MemAvailable. I verified the production worker after the fixture.
