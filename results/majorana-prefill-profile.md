@@ -48,3 +48,9 @@ I tested [an opt-in conversion](https://github.com/lambda-symbolics/llama.cpp/co
 | 172,288 | 55.692 | 33.471 | 31.292 | 55.721 |
 
 Each entry is the median of seven graph executions at 256 queries, after three warm-ups. The timings include conversion. At 172,288 KV cells, the mean of the two medians fell from 55.706 ms to 32.381 ms, a reduction of 41.9%. All eight CPU comparisons passed, and the trace confirmed staged F16 at 2,048 and 4,096 KV cells in the candidate. The lowest samples were 2,237.242 MiB of free VRAM and 12.351 GiB of MemAvailable. These measurements do not establish the full-model speedup.
+
+## Fill the relative-position indices from a contiguous prefix
+
+I tested [a host-side fill](https://github.com/lambda-symbolics/llama.cpp/commit/ea4f2e4) for a single cache stream. If the occupied cells form a contiguous prefix, the fill computes distances within the relative-position extent and writes the far bin everywhere else. Fragmented layouts use the original loop. This does not change the indices or the number of bytes uploaded to the GPU.
+
+At 172,288 cells and 256 queries, the median time to allocate and fill the index matrix on the development laptop fell from 41.402 ms to 20.057 ms. At 65,536 cells it fell from 16.001 ms to 7.904 ms. I compared the complete matrices after all timed fills. The registered regression test and the sanitizer run also passed. These CPU timings do not include the upload and do not measure prefill on Artix.
