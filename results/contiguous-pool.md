@@ -20,3 +20,11 @@ I tested [llama.cpp `a25e99e`](https://github.com/lambda-symbolics/llama.cpp/com
 In a separate loopback trial I ran Qwen at batch and microbatch 896 with compact prefill on, compact decode off and MTP off. The trace showed Q8_0 BT32 at 896 queries and 32,768 pooled keys. It separately showed Q8_0 BT1 at 43,008 pooled keys during decode. The exact A/B retrievals, count and ticket passed. A1 processed 172,016 uncached tokens in 93.775 s of engine prefill. Both cache returns processed 23 new tokens. The lowest of 637 samples were 1,303.512 MiB of free VRAM and 4.724 GiB of MemAvailable.
 
 The trial required an allocation log that was not emitted at the worker log level. I stopped before the Inkling and Majorana smoke tests and verified that production had restarted with the prior Majorana alias. The sidecar was not deployed. The archived replay establishes the Qwen routes and output checks, not a speedup or a saving in VRAM. A matched comparison must account for the added allocation and the extra writes.
+
+## Verify allocation and alias isolation
+
+The server maps libllama INFO messages to verbosity 4. At verbosity 3 the Qwen ticket passed, and I stopped before switching aliases because the required line was absent.
+
+I repeated the short trial at verbosity 4 using the same libraries and model preset. I verified one 57.28 MiB Vulkan sidecar allocation for Qwen. The Qwen ticket passed. Inkling and Majorana each passed an exact retrieval at about 4,096 uncached tokens and a ticket round trip. I verified ordinary Vulkan KV and compute allocation messages for both models and no additional sidecar allocation. I measured at least 959.109 MiB of free VRAM and 13.157 GiB of MemAvailable in 264 samples.
+
+I verified that production had restarted with the prior Majorana alias and the original libraries and profile. This test measures the allocation and checks alias isolation. It does not measure a speed change.
