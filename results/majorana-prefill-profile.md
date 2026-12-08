@@ -67,3 +67,16 @@ Mean engine prefill fell from 409.993 s to 349.151 s (14.84%). Mean HTTP time fe
 I tested [a host-side fill](https://github.com/lambda-symbolics/llama.cpp/commit/ea4f2e4) for a single cache stream. If the occupied cells form a contiguous prefix, the fill computes distances within the relative-position extent and writes the far bin everywhere else. Fragmented layouts use the original loop. This does not change the indices or the number of bytes uploaded to the GPU.
 
 At 172,288 cells and 256 queries, the median time to allocate and fill the index matrix on the development laptop fell from 41.402 ms to 20.057 ms. At 65,536 cells it fell from 16.001 ms to 7.904 ms. I compared the complete matrices after all timed fills. The registered regression test and the sanitizer run also passed. These CPU timings do not include the upload and do not measure prefill on Artix.
+
+I ran the same fixture on the Artix CPU. The median fell from 93.538 ms to 61.381 ms at 172,288 cells and from 35.647 ms to 23.615 ms at 65,536 cells. The complete matrices matched again. The fixture measures allocation and fill without upload. I have not measured the effect on full-window prefill.
+
+## Measure the stock Q2_K routed projection
+
+I used the [routed fixture](../bench/routed-f16-check.cpp) with the stock `b81a7a0` Vulkan library. The fixture uses 2,304 inputs, 2,304 outputs, 128 experts, eight routes per token and 256 tokens. The activation is shared by all eight routes for a token. Vulkan reported `matmul_id_subgroup_quant_f32_f16acc_aligned_1` for both layouts.
+
+| Routing | Median graph time (ms) | CPU samples | Relative RMS error |
+| --- | ---: | ---: | ---: |
+| Balanced | 2.382 | 3,256 | 0.005066 |
+| Skewed | 2.331 | 3,872 | 0.005119 |
+
+Each median is from 17 untraced executions after three warm-ups. I checked that all 4,718,592 outputs were finite for each layout. The lowest samples across the bias and routed fixtures were 3,233.590 MiB of free VRAM and 13.182 GiB of MemAvailable. I ran both fixtures without stopping production.
