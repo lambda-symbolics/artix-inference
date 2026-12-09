@@ -864,3 +864,17 @@ I compared the five compact cases and the dense fallback bit for bit. All 12,923
 | 172,288 | 87.282606 | 88.464098 | 1.354% |
 
 I averaged six medians per arm from three ABBA blocks. Each median covers 11 untraced graph runs. The candidate missed the 5% threshold, so I kept the original buffer layout and skipped the model replay. The lowest samples were 2,396.496 MiB of free VRAM and 10.748 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Compare wave32 and wave64 in compact attention
+
+I tested [wave32](https://github.com/lambda-symbolics/llama.cpp/commit/59cf712) on the RX 7800 XT. Both arms used staged F16 K and V, Br64/Bc32, F32 accumulation and the far-bias epilogue. I used two denominator accumulators per lane in wave32 to preserve the wave64 groups of eight keys and the order of the final sum.
+
+The traces confirmed wave64 in the control and wave32 in the candidate for all five compact cases. The compact cases and the dense fallback matched bit for bit across 51,695,616 bytes per arm. The largest absolute error against the CPU reference was 0.00028406316 across four cases per arm.
+
+| KV cells at 1,024 queries | Wave64 (ms) | Wave32 (ms) | Change in time |
+| ---: | ---: | ---: | ---: |
+| 8,192 | 5.570798 | 5.301847 | −4.828% |
+| 65,536 | 31.904238 | 56.440451 | +76.906% |
+| 172,288 | 87.497545 | 166.765063 | +90.594% |
+
+I averaged six medians per arm from three ABBA blocks. Each median covers 11 untraced graph runs. The deepest case took 90.594% longer with wave32, so I kept wave64 and skipped the model replay. The lowest samples were 2,396.562 MiB of free VRAM and 10.431 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
