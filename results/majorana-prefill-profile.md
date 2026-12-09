@@ -1011,3 +1011,19 @@ I verified the two pitches in the traces for all five compact cases. The compact
 I averaged six medians per arm from three ABBA blocks. Each median covers 11 untraced graph runs after three warmups. At 172,288 cells, both candidate medians were below both controls in one block out of three. I kept the original pitch and skipped the model replay because the reduction fell short of 5% at every depth.
 
 I recorded 455 resource samples. The minima were 2,361.551 MiB of free VRAM and 4.633 GiB of MemAvailable. I verified the idle production worker after releasing the GPU lock.
+
+## Share only the key tile in staged attention
+
+I [loaded each F16 key tile once per workgroup](https://github.com/lambda-symbolics/llama.cpp/commit/60b96d11039beefc5121fd57abc44e2ec0f56068) into shared memory. The four subgroups used that copy for the score products. They still loaded the F16 values directly. I used the same wave64 tile of 64 query rows by 32 key columns, the same mask and the same arithmetic in both arms. I allocated 8.5 KiB of workgroup memory for the keys and used two workgroup barriers per key tile in the candidate.
+
+I verified the two routes in separate traces. All 51,695,616 output bytes matched across five compact cases and the dense fallback. The largest absolute error against the CPU reference was 0.00028406316 across four cases per arm.
+
+| KV cells at 1,024 queries | Direct keys (ms) | Shared keys (ms) | Increase in time |
+| --- | ---: | ---: | ---: |
+| 8,192 | 5.558106 | 5.865012 | 5.522% |
+| 65,536 | 31.814015 | 35.005572 | 10.032% |
+| 172,288 | 87.562035 | 96.528676 | 10.240% |
+
+I averaged six medians per arm from three ABBA blocks. Each median covers 11 untraced graph runs after three warmups. Both candidate medians exceeded both controls in every block at all three depths. I kept direct loads and skipped the model replay.
+
+I recorded 462 resource samples. The minima were 2,361.555 MiB of free VRAM and 4.623 GiB of MemAvailable. I verified the idle production worker after releasing the GPU lock.
