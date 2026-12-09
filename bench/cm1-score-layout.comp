@@ -1,0 +1,80 @@
+#version 460
+
+#extension GL_EXT_control_flow_attributes : require
+#extension GL_EXT_shader_explicit_arithmetic_types_float16 : require
+#extension GL_KHR_cooperative_matrix : require
+#extension GL_EXT_cooperative_matrix_maintenance1 : require
+#extension GL_KHR_memory_scope_semantics : require
+#extension GL_KHR_shader_subgroup_basic : require
+
+layout(local_size_x = 256) in;
+
+const uint steps = 8;
+const uint blocks = 16;
+const uint stride = 9;
+const uint lane_words = 1 + 2 * 16 * 2 + 8;
+
+layout(std430, binding = 0) buffer Probe {
+    uvec2 a_tiles[steps * 64];
+    uvec2 b_tiles[blocks * steps * 2 * 64];
+    uint scores[];
+};
+
+shared vec4 slab[4 * 16 * stride];
+
+void sync_slab() {
+    controlBarrier(gl_ScopeSubgroup, gl_ScopeSubgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
+}
+
+void main() {
+    const uint lane = gl_SubgroupInvocationID;
+    const uint sg = gl_SubgroupID;
+    const uint block = gl_WorkGroupID.x * 4 + sg;
+    const uint slab_base = sg * 16 * stride;
+    const uint offset = (block * 64 + lane) * lane_words;
+    coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseA> a[steps];
+    [[unroll]] for (uint d = 0; d < steps; ++d) {
+        const uvec2 packed = a_tiles[d * 64 + lane];
+        const uint addr = slab_base + lane / 4 * stride + lane % 4 / 2;
+        const uint component = lane % 2 * 2;
+        slab[addr][component] = uintBitsToFloat(packed.x);
+        slab[addr][component + 1] = uintBitsToFloat(packed.y);
+        sync_slab();
+        coopMatLoad(a[d], slab, slab_base, stride, gl_CooperativeMatrixLayoutRowMajor);
+        sync_slab();
+    }
+
+    coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator> s[2];
+    [[unroll]] for (uint c = 0; c < 2; ++c) {
+        s[c] = coopmat<float, gl_ScopeSubgroup, 16, 16, gl_MatrixUseAccumulator>(0);
+    }
+    [[unroll]] for (uint d = 0; d < steps; ++d) {
+        [[unroll]] for (uint c = 0; c < 2; ++c) {
+            coopmat<float16_t, gl_ScopeSubgroup, 16, 16, gl_MatrixUseB> b;
+            coopMatLoad(b, b_tiles, ((block * steps + d) * 2 + c) * 64, 4, gl_CooperativeMatrixLayoutColumnMajor);
+            s[c] = coopMatMulAdd(a[d], b, s[c]);
+        }
+    }
+
+    sync_slab();
+    [[unroll]] for (uint c = 0; c < 2; ++c) {
+        coopMatStore(s[c], slab, slab_base + c * 4, stride, gl_CooperativeMatrixLayoutRowMajor);
+    }
+    sync_slab();
+    [[unroll]] for (uint v = 0; v < 2; ++v) {
+        const vec4 stock = slab[slab_base + lane / 4 * stride + (lane % 4) * 2 + v];
+        [[unroll]] for (uint k = 0; k < 4; ++k) {
+            scores[offset + 1 + 2 * 16 * 2 + v * 4 + k] = floatBitsToUint(stock[k]);
+        }
+    }
+
+    scores[offset] = s[0].length();
+    [[unroll]] for (uint c = 0; c < 2; ++c) {
+        [[unroll]] for (uint k = 0; k < s[c].length() && k < 16; ++k) {
+            const uvec2 rc = coopMatGetCoordinateEXT(s[c], k);
+            const uint i = offset + 1 + (c * 16 + k) * 2;
+            scores[i] = rc.x << 16 | rc.y;
+            scores[i + 1] = floatBitsToUint(s[c][k]);
+        }
+    }
+}
