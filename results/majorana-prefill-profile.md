@@ -834,3 +834,19 @@ I compared the outputs bit for bit in five cases from the [synthetic fixture](ht
 | Skewed | 4.587763 | 4.564945 | 0.497% |
 
 Each entry is the mean of six medians from three ABBA blocks. Each median covers 17 untraced graph runs. Neither layout met the 5% threshold or separated the candidate medians from the controls in every block. I skipped the model replay. The lowest samples were 3,177.941 MiB of free VRAM and 10.578 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Measure key and value conversion
+
+I [added timestamps around K and V conversion](https://github.com/lambda-symbolics/llama.cpp/commit/90c5304) on the RX 7800 XT. I compared the outputs with and without the timestamps. All 51,695,616 bytes matched. At 1,024 queries, I measured three sets of 11 runs per KV extent with compact attention.
+
+| KV cells | Mean K (µs) | Mean V (µs) |
+| ---: | ---: | ---: |
+| 8,192 | 54.318 | 51.859 |
+| 65,536 | 392.822 | 410.161 |
+| 172,288 | 1,214.308 | 1,083.364 |
+
+I used all-command timestamps and added barriers before K and between K and V. These intervals include synchronization and may serialize work that otherwise overlaps. I did not use them to compare end-to-end times.
+
+I weighted the fixture means by the shapes in the [archived compact profile](https://github.com/lambda-symbolics/artix-inference/commit/0a5d1b5). For 1,288 calls at 1,020 or 1,024 queries and at least 8,192 KV cells, linear interpolation gives about 1.51 GPU s of conversion. The archived time for those whole attention calls was 61.23 GPU s. Including all 8,016 calls that matched the head dimensions, query minimum and KV minimum gives about 1.69 GPU s if every call staged. That estimate scales the 8,192-cell measurement by cell count below 8,192. The archive does not record eligibility for each call. The backend also checks the types, bias, sparse route, tensor layout and scratch fit.
+
+I kept the shared scratch. A persistent F16 copy of either K or V for one full layer at 176,128 cells would cost 344 MiB before any savings from scratch. The planning margin above the 544 MiB floor was 217 MiB. I did not establish that the shared scratch could be reclaimed. The fixture sampled at least 2,396.574 MiB of free VRAM and 10.499 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
