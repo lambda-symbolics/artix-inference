@@ -556,3 +556,22 @@ Each entry is the median of 11 untraced executions at 1,024 queries after three 
 Against the CPU reference at 2,048 and 8,192 cells, the largest absolute errors were 0.00020320 for F32 and 0.00115466 for F16. At 172,288 cells, the randomized case differed from Vulkan F32 by at most 0.00078442. In the case with uniform logits and unit values at the same depth, the F16 output was finite, but the maximum absolute difference from F32 was 0.97614.
 
 I kept F32 accumulation and skipped the model comparison. The lowest samples were 2,396.238 MiB of free VRAM and 11.607 GiB of MemAvailable. I verified production after releasing the GPU lock.
+
+## Fuse the weighted depth mix
+
+I tested [an opt-in Vulkan fusion](https://github.com/lambda-symbolics/llama.cpp/commit/fceb7da) that reads the original states instead of copying the transpose before the weighted sum. The stock batched CM1 path rounds the operands to F16 and accumulates in F32. I used explicit round-to-nearest-even in the fusion after two shader conversions failed the numerical check. I checked the rounding code against `_Float16` on both sides of every F16 midpoint.
+
+I compared 39,296,912 weighted outputs per arm. The largest absolute error against the double sum of F16-rounded operands was 3.46e-7 for stock and 2.46e-7 for fusion. The largest difference between the two paths was 3.58e-7. The largest absolute error against the native F32 operand reference was 0.00123037 in both arms. The fallback cases matched bit for bit. I counted no fusion dispatches in the control and 11 in the candidate.
+
+| Depth | Queries | Control A1 (ms) | Fused B1 (ms) | Fused B2 (ms) | Control A2 (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 2 | 1 | 0.936215 | 0.458428 | 0.451586 | 1.723968 |
+| 2 | 3 | 1.772049 | 1.189955 | 1.184806 | 2.391703 |
+| 3 | 1 | 1.980072 | 0.532509 | 0.539002 | 1.988759 |
+| 3 | 3 | 2.583156 | 1.300264 | 1.301957 | 2.595900 |
+| 4 | 1 | 1.923025 | 0.627068 | 0.626698 | 1.916312 |
+| 4 | 3 | 2.479459 | 1.382761 | 1.387770 | 2.421329 |
+| 5 | 1 | 2.189329 | 0.707001 | 0.710977 | 2.225037 |
+| 5 | 3 | 2.711499 | 1.518468 | 1.526803 | 2.708915 |
+
+Each entry is the median of 11 graph executions after three warmups at embedding width 2,304 and 1,024 tokens. Both fused medians were below both controls for all eight shapes. The timings include the query projection and softmax in the fixture. The lowest samples were 3,348.414 MiB of free VRAM and 10.697 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
