@@ -635,3 +635,16 @@ The existing compact profile attributed 34.825 GPU s to the Q2_K gate and up pro
 Each value is the mean of six medians from three ABBA blocks. Each median covers 17 untraced graph executions after three warmups. In every block, both BK64 medians were slower than both BK32 medians.
 
 The full output matched bit for bit in both routing layouts. The largest relative RMS error against the sampled CPU reference at 1,024 tokens was 0.005015. Q2_K at 256 tokens and Q4_0 at 1,024 tokens used the same fallback pipelines and also matched bit for bit. I kept BK32 and skipped a model comparison. The lowest samples were 3,172.418 MiB of free VRAM and 10.452 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Fuse the bias projection and sink subtraction
+
+I tested the [CM1 writeback fusion](https://github.com/lambda-symbolics/llama.cpp/commit/39cdb18) on the RX 7800 XT with the [corrected fixture](https://github.com/lambda-symbolics/llama.cpp/blob/6d209cd/tests/test-majorana-bias-sub.cpp). The fixture uses 1,025 bins, 24 heads, and 16 reduction elements. The fused shader subtracts the sink after rounding the projection to F32.
+
+| Projection order | Separate (ms) | Fused (ms) | Time reduction |
+| --- | ---: | ---: | ---: |
+| Sink first | 1.682161 | 0.623835 | 62.915% |
+| Bias first | 1.334362 | 0.608324 | 54.411% |
+
+Each value is the mean of six medians from three ABBA blocks. Each median covers 21 untraced executions after warmup. Both fused medians were faster than both controls in all blocks for both orders.
+
+I compared 50,380,800 values bit for bit per order and counted zero fused dispatches in the control and two in the candidate. I also compared three fallbacks bit for bit. An additional consumer, a different bin count, and a strided sink each prevented fusion. The maximum absolute error against the fixture oracle was 4.77e-7. The lowest samples were 3,175.809 MiB of free VRAM and 10.449 GiB of MemAvailable. I verified production after releasing the GPU lock.
