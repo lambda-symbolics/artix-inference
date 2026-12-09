@@ -720,3 +720,17 @@ I compared 12,923,904 F32 outputs per arm and found no bit differences across fi
 | 172,288 | 89.864067 | 88.447355 | 1.577% | Yes |
 
 Each entry is the mean of six medians from three ABBA blocks. Each median covers 11 untraced graph executions after three warmups. I skipped the model replay because the deepest case fell short of 5%. The lowest samples were 2,398.484 MiB of free VRAM and 10.254 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Pack attention values into panels
+
+I [packed the F16 values into contiguous 16 by 16 panels during Q4_0 conversion](https://github.com/lambda-symbolics/llama.cpp/commit/ba70a28). The direct CM1 shader read the panels in the probability-by-value multiplication. Both arms used the same scratch size, key layout, tile size and F32 accumulation.
+
+I compared 12,923,904 F32 outputs per arm. All five compact cases and the dense fallback matched bit for bit. I verified that the candidate used the panels in all five compact cases. The maximum absolute error against the CPU reference was 0.00028406316 across four cases per arm.
+
+| KV cells at 1,024 queries | Control (ms) | Packed values (ms) | Time increase |
+| ---: | ---: | ---: | ---: |
+| 8,192 | 5.704291 | 5.780189 | 1.331% |
+| 65,536 | 33.107301 | 37.669447 | 13.780% |
+| 172,288 | 89.902291 | 94.711567 | 5.349% |
+
+Each entry is the mean of six medians from three ABBA blocks. Each median covers 11 untraced graph executions after three warmups. At all three extents, both packed medians were slower than both controls in every block. I kept the original layout and skipped the model replay. The lowest samples were 2,142.473 MiB of free VRAM and 10.410 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
