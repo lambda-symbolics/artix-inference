@@ -878,3 +878,16 @@ The traces confirmed wave64 in the control and wave32 in the candidate for all f
 | 172,288 | 87.497545 | 166.765063 | +90.594% |
 
 I averaged six medians per arm from three ABBA blocks. Each median covers 11 untraced graph runs. The deepest case took 90.594% longer with wave32, so I kept wave64 and skipped the model replay. The lowest samples were 2,396.562 MiB of free VRAM and 10.431 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Prefetch four blocks in the routed down projection
+
+I tested [a four-block prefetch](https://github.com/lambda-symbolics/llama.cpp/commit/45907b9) in the Q4_0/Q8_1 CM1 down projection on the RX 7800 XT. I kept wave32, the 64×64 tile and the order of the per-block arithmetic. The shader loop ran nine iterations instead of 18 at a reduction width of 1,152. The compiler reported 168 VGPRs instead of 144. The workgroup used 21 KiB of LDS instead of 12 KiB, and neither pipeline spilled registers.
+
+I compared the outputs bit for bit using the [routed fixture](https://github.com/lambda-symbolics/artix-inference/commit/7a84385). All three layouts at 1,024 tokens matched, including the case with skipped routes. Both arms used the original pipelines for Q4_0 at 256 tokens and Q2_K at 1,024 tokens. Those outputs also matched. For the three cases that selected the new pipeline, the largest relative RMS error against the sampled CPU reference was 0.0038079011.
+
+| Routing at 1,024 tokens | Two blocks (ms) | Four blocks (ms) | Time increase |
+| --- | ---: | ---: | ---: |
+| Balanced | 2.720745 | 2.764965 | 1.625% |
+| Skewed | 2.656265 | 2.703954 | 1.795% |
+
+I averaged six medians per arm from three ABBA blocks. Each median covers 17 untraced graph runs after three warmups. I kept the two-block prefetch and skipped the model replay. The lowest samples were 3,165.781 MiB of free VRAM and 10.296 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
