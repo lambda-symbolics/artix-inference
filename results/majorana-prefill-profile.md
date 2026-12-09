@@ -939,3 +939,18 @@ I verified that the candidate ran on balanced, skewed and skipped routes at 1,02
 | Skewed | 4.543393 | 4.328366 | 4.733% |
 
 I averaged six medians per arm from three ABBA blocks. Each median covers 17 untraced graph runs. Both candidate medians were faster than both controls in every block. Neither layout met the 5% threshold, so I skipped the model replay. The lowest samples were 3,172.500 MiB of free VRAM and 10.542 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Reuse packed weights and activation fragments together
+
+I tested [combined reuse](https://github.com/lambda-symbolics/llama.cpp/commit/eb37453) against the original routed Q2_K projection on the RX 7800 XT. The candidate reuses packed weights across four 32-wide reduction steps. Within each step it also loads each active activation fragment once per subgroup and uses it for all four weight fragments. Both arms used the 64×64 output tile and F16 accumulation.
+
+I verified the selected pipeline and the specialization values. The outputs matched bit for bit for balanced, skewed and skipped routes at 1,024 tokens. The Q2_K fallback at 256 tokens and the Q4_0 fallback at 1,024 tokens also matched. The largest relative RMS error against the sampled CPU reference was 0.0050656197 across the five cases.
+
+| Routing at 1,024 tokens | Control (ms) | Combined reuse (ms) | Time reduction |
+| --- | ---: | ---: | ---: |
+| Balanced | 4.674178 | 4.310991 | 7.770% |
+| Skewed | 4.577790 | 4.122761 | 9.940% |
+
+I averaged six medians per arm from three ABBA blocks. Each median covers 17 untraced graph runs. In every block the slower candidate median was strictly below 95% of the faster control median. I did not compare combined and packed-only reuse in a paired trial.
+
+I counted 16 static WMMA instructions in both arms. Static LDS loads fell from 143 to 119, and LDS stores rose from 50 to 52. The driver reported 84 VGPRs for the control and 96 for the candidate. Both used 12 KiB of LDS and neither spilled registers. These are counts from the compiled shader, not counts of executed instructions. The timing trial sampled at least 3,177.328 MiB of free VRAM and 10.565 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
