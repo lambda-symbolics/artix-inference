@@ -652,3 +652,18 @@ I compared 50,380,800 values bit for bit per order and counted zero fused dispat
 ### Verify dispatch on the model
 
 I tested the same build at 16,435 uncached tokens with compact masks, SiTU and depth mixing enabled in both arms. Both arms passed exact retrieval and the ticket round trip. Both generated 95 tokens. I counted no bias fusions in the control and 720 in the candidate. I counted 2,400 depth-mix dispatches and 9,888 SiTU dispatches in each arm. The original parser expected the wrong bias label. I corrected the parser and checked the existing complete timing blocks without repeating the request. I verified the restored production worker. The short run was instrumented, so I did not use it to qualify prefill speed.
+
+### Measure bias fusion at the full window
+
+I used the same `6d209cd` build as in the short test. I kept batch and microbatch at 1,024. The bias fusion flag was the only difference between arms. I disabled profiling and tracing for all four runs.
+
+| Run | Bias fusion | Engine prefill (s) | HTTP (s) | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A1 | Off | 178.583005 | 182.023346 | 1,837.988 | 13.272 |
+| B1 | On | 174.522386 | 177.955530 | 1,812.988 | 13.300 |
+| B2 | On | 174.448502 | 177.886954 | 2,004.988 | 13.342 |
+| A2 | Off | 179.063910 | 182.503450 | 1,837.988 | 13.333 |
+
+All four runs processed 172,063 uncached tokens and retrieved the exact answer. Each run generated 129 tokens and passed the ticket round trip. The fit estimate left 761 MiB of free VRAM in both configurations.
+
+Mean engine prefill fell from 178.823 to 174.485 s (2.43%). Mean HTTP time fell from 182.263 to 177.921 s. Both fused runs were faster than both controls. I verified the restored production worker after releasing the GPU lock.
