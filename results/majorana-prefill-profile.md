@@ -432,3 +432,18 @@ I ran dense, compact, compact, then dense on the same [Vulkan build](https://git
 All four runs retrieved the exact answer from 172,063 uncached tokens and passed the ticket round trip. Mean engine prefill fell from 219.678 to 199.889 s (9.01%). Both compact runs took less time than either dense run. The two dense times differed by 0.836 s, and the two compact times differed by 0.067 s. Mean HTTP request time fell from 223.347 to 203.556 s (8.86%) at the same generated length.
 
 Both fit checks passed. The run did not skip an arm or cross the resource floors. The sampled minima are for the whole board and host. They do not measure the allocation of the mask. I verified the restored production worker independently after releasing the GPU lock. I did not deploy the candidate.
+
+## Compare routed Q2_K tile sizes at 1,024 tokens
+
+I tested the [32×16 tile](https://github.com/lambda-symbolics/llama.cpp/commit/f7cdcf9) against the 64×64 control on the RX 7800 XT. I used the same build and the same 2,304-by-2,304 routed fixture in both arms. Both tiles used F32 activations and F16 accumulation. I verified the selected tiles separately from timing.
+
+Each entry is the median of 17 graph executions after three warmups. I ran the control, the candidate twice, then the control again for each routing layout.
+
+| Routing | Control A1 (ms) | 32×16 B1 (ms) | 32×16 B2 (ms) | Control A2 (ms) | Mean time increase |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Balanced | 4.650887 | 6.695843 | 6.737923 | 4.680212 | 43.97% |
+| Skewed | 4.549073 | 6.784011 | 6.769924 | 4.531320 | 49.27% |
+
+I compared every output bit in both routing layouts. The tiles produced identical outputs. The largest relative RMS error against the sampled CPU reference at 1,024 tokens was 0.005015. Q2_K at 256 tokens and Q4_0 at 1,024 tokens used the same fallback pipelines and produced identical outputs with the flag on and off.
+
+I kept the 64×64 tile at 1,024 tokens and skipped a full-model comparison. The lowest samples were 3,178.043 MiB of free VRAM and 10.665 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
