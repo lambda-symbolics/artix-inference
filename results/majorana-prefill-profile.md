@@ -402,3 +402,18 @@ The host test compared the masked entries against the dense predicate. It covere
 I tested [the compact mask on the RX 7800 XT](https://github.com/lambda-symbolics/llama.cpp/commit/26e8d96). The fixture used Q8_0 keys, Q4_0 values and packed relative positions. The three cases used 2,048, 4,096 and 8,192 KV cells, paired with 67, 256 and 1,024 queries, respectively. All compact outputs matched the dense outputs bit for bit in the same staged path. The largest absolute error against the CPU reference was 0.00020026.
 
 I verified the 32-column compact route in all three cases. The graph allocator did not allocate the replaced dense tensor. The CPU, Intel Xe and RX 7800 XT without staging used the dense path. I also checked that the RX 7800 XT rejected a compact mask for 1,537 KV cells. The lowest samples were 3,267.004 MiB of free VRAM and 10.642 GiB of MemAvailable. I verified the production worker after releasing the GPU lock. The test did not change the model graph or measure prefill.
+
+## Check causal thresholds in the Majorana model
+
+I tested [the opt-in model graph](https://github.com/lambda-symbolics/llama.cpp/commit/4377602) on the RX 7800 XT. I used the same build for both runs and changed only `LLAMA_TRY_CAUSAL_THRESHOLDS`. Both runs used batch and microbatch 1,024, packed positions, direct staging, 32 key columns and far relative bias. This branch does not include precomputed key maxima.
+
+Both runs retrieved the exact answer from 16,435 uncached tokens, generated 130 tokens and passed the ticket round trip. I matched all 72 scheduled compact nodes to Vulkan dispatches by KV extent and query count. There were eight groups of 1,024 queries and a final group of 1,020 queries. Each group used the compact mask in all eight global attention layers. The dense control did not dispatch any compact nodes. I did not observe compact graph reuse at this microbatch width.
+
+| Mask | Engine prefill (s) | HTTP request (s) | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | ---: | ---: | ---: | ---: |
+| Dense | 15.052458 | 17.206852 | 2,793.035 | 13.040 |
+| Compact | 14.792428 | 16.926364 | 3,111.051 | 13.394 |
+
+I verified the restored production worker after releasing the GPU lock. The short pair used tracing and does not establish a full-window speedup.
+
+In a separate run at microbatch 64, I counted 99 reuses of a compact graph at the same KV extent and query count as the preceding graph. I matched all 1,064 scheduled nodes to Vulkan dispatches. The run retrieved the exact answer from 16,435 uncached tokens, generated 95 tokens and passed the ticket round trip. The lowest samples were 3,542.070 MiB of free VRAM and 13.409 GiB of MemAvailable. I verified the restored production worker independently. I used this run to check reuse, not to compare microbatch speeds.
