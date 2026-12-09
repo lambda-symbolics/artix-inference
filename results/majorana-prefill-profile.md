@@ -696,3 +696,13 @@ I tested a [shader that combines SiTU and Q8_1 quantization](https://github.com/
 I used seeded inputs of varied magnitudes and included a zero block. At 257 rows I also limited the number of workgroups to exercise the loop over blocks. The lowest samples were 3,467.023 MiB of free VRAM and 13.463 GiB of MemAvailable.
 
 The first [graph fixture](https://github.com/lambda-symbolics/llama.cpp/commit/9292f1d) did not select the new fusion at 1,024 tokens. Both arms used ordinary SiTU in all three cases. I skipped graph timings for that revision because it did not test the fused path. I verified the production worker after both fixtures.
+
+I [extended the lifetime of the packed input](https://github.com/lambda-symbolics/llama.cpp/commit/4f118cc) through the routed projection so that the allocator could not reuse the input for the output. At 1,024 tokens the control used ordinary SiTU and the candidate used direct Q8_1 quantization. Both arms used ordinary SiTU at 256 tokens and at 1,024 tokens if another node read the F32 activation. I compared 207,618,048 output bytes per arm across the three cases and found no differences.
+
+| Block | Control first (ms) | Candidate first (ms) | Candidate second (ms) | Control last (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 1 | 2.618501 | 2.464319 | 2.526417 | 2.631475 |
+| 2 | 2.640432 | 2.527739 | 2.543378 | 2.659459 |
+| 3 | 2.638860 | 2.522859 | 2.513962 | 2.652806 |
+
+Each entry is the median of 17 graph executions after three warmups. Both candidate medians were faster than both controls in every block. The mean fell from 2.640255 to 2.516446 ms, a reduction of 4.689%. I skipped the model replay because the reduction fell short of 5%. The lowest samples were 3,073.418 MiB of free VRAM and 10.511 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
