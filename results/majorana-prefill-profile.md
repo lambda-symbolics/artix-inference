@@ -622,3 +622,16 @@ All six [fixture comparisons](https://github.com/lambda-symbolics/llama.cpp/blob
 | 172,288 | 90.079043 | 89.911726 | -0.19% |
 
 Each value is the mean of six medians from three ABBA blocks. Each median covers 11 untraced executions at 1,024 queries after three warmups. At 131,072 cells, neither candidate in any block was 5% faster than the faster control. I kept the original order and skipped the model comparison. The lowest samples were 2,398.230 MiB of free VRAM and 10.405 GiB of MemAvailable. I verified production after releasing the GPU lock.
+
+## Double the reduction tile for routed Q2_K
+
+The existing compact profile attributed 34.825 GPU s to the Q2_K gate and up projection at width 1,024. I used the [routed fixture](../bench/routed-f16-check.cpp) to test [64 instead of 32 reduction elements per tile](https://github.com/lambda-symbolics/llama.cpp/commit/39b4e87). I kept the 64 by 64 output tile and F16 accumulation in both arms. The deeper tile halves the number of workgroup barrier pairs in the reduction loop and uses more shared memory.
+
+| Routing at 1,024 tokens | BK32 (ms) | BK64 (ms) | Time increase |
+| --- | ---: | ---: | ---: |
+| Balanced | 4.676712 | 5.322293 | 13.80% |
+| Skewed | 4.610596 | 5.057100 | 9.68% |
+
+Each value is the mean of six medians from three ABBA blocks. Each median covers 17 untraced graph executions after three warmups. In every block, both BK64 medians were slower than both BK32 medians.
+
+The full output matched bit for bit in both routing layouts. The largest relative RMS error against the sampled CPU reference at 1,024 tokens was 0.005015. Q2_K at 256 tokens and Q4_0 at 1,024 tokens used the same fallback pipelines and also matched bit for bit. I kept BK32 and skipped a model comparison. The lowest samples were 3,172.418 MiB of free VRAM and 10.452 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
