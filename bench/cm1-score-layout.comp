@@ -6,6 +6,9 @@
 #extension GL_EXT_cooperative_matrix_maintenance1 : require
 #extension GL_KHR_memory_scope_semantics : require
 #extension GL_KHR_shader_subgroup_basic : require
+#ifdef GATHER
+#extension GL_KHR_shader_subgroup_shuffle : require
+#endif
 
 layout(local_size_x = 256) in;
 
@@ -26,6 +29,22 @@ void sync_slab() {
     controlBarrier(gl_ScopeSubgroup, gl_ScopeSubgroup, gl_StorageSemanticsShared, gl_SemanticsAcquireRelease);
 }
 
+#ifdef GATHER
+void transpose_scores(inout uint values[8], uint lane) {
+    // Swap the three low lane bits with the three slot and panel bits.
+    [[unroll]] for (uint bit = 1; bit < 8; bit <<= 1) {
+        const bool upper = (lane & bit) != 0;
+        [[unroll]] for (uint i = 0; i < 8; ++i) {
+            if ((i & bit) == 0) {
+                const uint lo = values[i], hi = values[i | bit];
+                const uint other = subgroupShuffleXor(upper ? lo : hi, bit);
+                values[i] = upper ? other : lo;
+                values[i | bit] = upper ? hi : other;
+            }
+        }
+    }
+}
+#endif
 void main() {
     const uint lane = gl_SubgroupInvocationID;
     const uint sg = gl_SubgroupID;
@@ -56,6 +75,19 @@ void main() {
         }
     }
 
+#ifdef GATHER
+    uint values[8];
+    [[unroll]] for (uint i = 0; i < 8; ++i) {
+        values[i] = floatBitsToUint(s[i / 4][i % 4]);
+    }
+    transpose_scores(values, lane);
+    const uint row = (lane & 3) * 4 + lane / 16;
+    const uint segment = ((lane >> 1) & 2) | ((lane >> 3) & 1);
+    const uint dest = (block * 64 + row * 4 + segment) * lane_words;
+    [[unroll]] for (uint i = 0; i < 8; ++i) {
+        scores[dest + 1 + 2 * 16 * 2 + i] = values[i];
+    }
+#else
     sync_slab();
     [[unroll]] for (uint c = 0; c < 2; ++c) {
         coopMatStore(s[c], slab, slab_base + c * 4, stride, gl_CooperativeMatrixLayoutRowMajor);
@@ -67,7 +99,9 @@ void main() {
             scores[offset + 1 + 2 * 16 * 2 + v * 4 + k] = floatBitsToUint(stock[k]);
         }
     }
+#endif
 
+#ifndef SCORES_ONLY
     scores[offset] = s[0].length();
     [[unroll]] for (uint c = 0; c < 2; ++c) {
         [[unroll]] for (uint k = 0; k < s[c].length() && k < 16; ++k) {
@@ -77,4 +111,5 @@ void main() {
             scores[i + 1] = floatBitsToUint(s[c][k]);
         }
     }
+#endif
 }

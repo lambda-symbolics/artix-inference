@@ -3,6 +3,7 @@
 #include <array>
 #include <bit>
 #include <cstdint>
+#include <cstring>
 #include <cstdio>
 #include <fstream>
 #include <stdexcept>
@@ -271,19 +272,20 @@ struct probe {
 
 using map_type = std::array<std::array<std::array<uint32_t, max_slots>, lanes>, panels>;
 
-void verify(const uint32_t * out, uint32_t seed, map_type & map, uint32_t & slots) {
+void verify(const uint32_t * out, uint32_t seed, map_type & map, uint32_t & slots, bool scores_only) {
     for (uint32_t b = 0; b < blocks; ++b) {
         std::array<std::array<uint32_t, cells>, panels> coverage{};
         const uint32_t add = steps * (steps + 1) / 2 - ((seed + b) % steps + 1);
         for (uint32_t lane = 0; lane < lanes; ++lane) {
             const uint32_t * row = out + (b * lanes + lane) * lane_words;
-            if (seed == 0 && b == 0 && lane == 0) slots = row[0];
-            require(slots > 0 && slots <= max_slots && row[0] == slots, "Unexpected fragment length.");
             for (uint32_t i = 0; i < scores_per_lane; ++i) {
                 const uint32_t col = lane % 4 * scores_per_lane + i;
                 require(row[1 + panels * max_slots * 2 + i] == bits(tag(b, col / row_size, lane / 4,
-                    col % row_size, seed) + add), "The score read from shared memory differs from the CPU score.");
+                    col % row_size, seed) + add), "The score differs from the CPU score.");
             }
+            if (scores_only) continue;
+            if (seed == 0 && b == 0 && lane == 0) slots = row[0];
+            require(slots > 0 && slots <= max_slots && row[0] == slots, "Unexpected fragment length.");
             for (uint32_t c = 0; c < panels; ++c) {
                 for (uint32_t k = 0; k < slots; ++k) {
                     const uint32_t addr = 1 + (c * max_slots + k) * 2;
@@ -297,6 +299,7 @@ void verify(const uint32_t * out, uint32_t seed, map_type & map, uint32_t & slot
                 }
             }
         }
+        if (scores_only) continue;
         for (const auto & panel : coverage) {
             for (uint32_t count : panel) require(count > 0, "A fragment coordinate is missing.");
         }
@@ -305,8 +308,9 @@ void verify(const uint32_t * out, uint32_t seed, map_type & map, uint32_t & slot
 } // namespace
 
 int main(int argc, char ** argv) {
-    if (argc != 2) {
-        std::fprintf(stderr, "Usage: %s PROBE.spv\n", argv[0]);
+    const bool scores_only = argc == 3 && std::strcmp(argv[2], "scores-only") == 0;
+    if (argc != 2 && !scores_only) {
+        std::fprintf(stderr, "Usage: %s PROBE.spv [scores-only]\n", argv[0]);
         return 2;
     }
     try {
@@ -314,7 +318,12 @@ int main(int argc, char ** argv) {
         p.initialize(argv[1]);
         map_type map{};
         uint32_t slots = 0;
-        for (uint32_t seed = 0; seed < 4; ++seed) verify(p.dispatch(seed), seed, map, slots);
+        for (uint32_t seed = 0; seed < 4; ++seed) verify(p.dispatch(seed), seed, map, slots, scores_only);
+        if (scores_only) {
+            std::printf("pass dispatches=4 subgroups_per_dispatch=%u lanes=%u scores=%u\n",
+                blocks, lanes, 4 * blocks * lanes * scores_per_lane);
+            return 0;
+        }
         bool gfx11_layout = slots == 4;
         for (uint32_t c = 0; c < panels; ++c) {
             for (uint32_t l = 0; l < lanes; ++l) {
