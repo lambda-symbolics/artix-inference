@@ -238,3 +238,18 @@ I attributed the GPU timestamps in 29 complete blocks to the first operation of 
 | Total | 278.680 | 3,235,134 |
 
 Deep multiquery attention accounted for 79.767 GPU s. Deep calls with at least 131,072 KV cells accounted for 34.234 GPU s. The largest non-attention group was the 256-token Q2_K routed gate and up projection, at 57.362 GPU s. The Q4_0 routed down projection at the same width accounted for 20.432 GPU s. I will compare wider microbatches to reduce the number of passes through those projections and the attention staging code.
+
+## Compare microbatch 256 and 512 at the full window
+
+I kept batch 512 in all four runs. I kept packed positions, direct F16 staging and far-bin reuse enabled. In a separate short run I verified that the 512-query Vulkan dispatch used all three changes. I disabled tracing for the timed runs.
+
+All four runs processed 172,063 uncached tokens, retrieved the exact answer and passed the ticket round trip. The wider microbatch produced 127 generated tokens rather than 138. The prefill workload matched, but the generated output did not. I report HTTP times as observed rather than as an equal-decode comparison.
+
+| Run | Microbatch | Engine prefill (s) | HTTP (s) | Generated tokens | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 256 | 268.473 | 272.183 | 138 | 2,116.516 | 13.200 |
+| B1 | 512 | 236.077 | 239.527 | 127 | 2,022.070 | 13.164 |
+| B2 | 512 | 235.830 | 239.277 | 127 | 2,030.035 | 13.141 |
+| A2 | 256 | 268.888 | 272.598 | 138 | 2,182.734 | 13.242 |
+
+Mean engine prefill fell from 268.681 s to 235.954 s (12.18%). Mean HTTP time was 272.391 s at 256 and 239.402 s at 512. I verified the restored production worker after the trial. I did not deploy microbatch 512.
