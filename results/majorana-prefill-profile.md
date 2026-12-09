@@ -1059,3 +1059,18 @@ I verified both split counts in separate traces, including an uneven partition a
 I averaged six medians per arm from three ABBA blocks. Each median covers 11 untraced graph runs after three warmups. Both candidate medians beat both controls in every block at all three depths. The reduction fell short of 5% at every depth, so I skipped the model replay.
 
 The 455 samples recorded at least 2,336.996 MiB of free VRAM and 4.609 GiB of MemAvailable. I verified the idle production worker after releasing the GPU lock.
+
+## Widen the routed Q2_K tile to 128 rows
+
+I tested [BM128](https://github.com/lambda-symbolics/llama.cpp/commit/b851730280846e068bd6d799e24cd87b83a4e954) on the RX 7800 XT against `eb37453`. Both builds used GCC 15.2.1, glslc 2026.1 and the same compiler flags. I validated the identical built SPIR-V in both. I enabled packed weight and activation reuse in both arms. I set `GGML_VK_TRY_MAJORANA_Q2_K_BM128=1` in B.
+
+The new tile uses four wave64 subgroups instead of two. Both tiles cover 64 routed columns and advance in 32-element reduction steps. The order of F16 accumulation in each output is unchanged. The driver reported 96 VGPRs and 108 SGPRs for both tiles. Workgroup memory rose from 12 to 18 KiB. Neither tile spilled registers or used scratch.
+
+I checked the selected pipelines and specialization values in the [routed fixture](https://github.com/lambda-symbolics/artix-inference/blob/7a84385cb4bc2bc9f934ef5c814406b05eefe25b/bench/routed-f16-check.cpp). Balanced, skewed and skipped routes at 1,024 tokens matched bit for bit across the rebuilt control and both settings of the candidate. The same was true for the 256-token Q2_K fallback and the 1,024-token Q4_0 fallback. The largest relative RMS error against the sampled CPU reference was 0.00506562.
+
+| Routing at 1,024 tokens | 64 × 64 (ms) | 128 × 64 (ms) | Time reduction |
+| --- | ---: | ---: | ---: |
+| Balanced | 4.285428 | 3.763742 | 12.173% |
+| Skewed | 4.112466 | 3.652807 | 11.177% |
+
+I used the candidate build in both timed arms. Each entry is the mean of six medians from three ABBA blocks. Each median covers 17 untraced graph runs after three warmups. In every block the slower candidate median was below 95% of the faster control median. The 486 resource samples recorded at least 3,135.820 MiB of free VRAM and 6.341 GiB of MemAvailable. I verified the idle production worker after releasing the GPU lock.
