@@ -363,3 +363,18 @@ Each cell contains the mean of two medians in milliseconds. Each median covers 1
 | 1,024 | Skewed | 4.509 | 4.614 | 2.33% |
 
 I found a maximum relative RMS error of 0.003928 against the CPU reference for the candidate and 0.005106 for the control. At width 1,024, both cooperative INT8 runs took longer than either control in both routing layouts. I skipped full-model timing for this candidate. The lowest samples were 3,170.023 MiB of free VRAM and 10.875 GiB of MemAvailable. I verified the production worker before and after the fixture.
+
+## Precompute key tile maxima for far relative bias
+
+I compared [precomputed key tile maxima](https://github.com/lambda-symbolics/llama.cpp/commit/1cc801d) with in-kernel reduction on the RX 7800 XT. Both arms used staged Q8 keys and Q4 values, 32 key columns, far relative bias and 1,024 queries. I ran the control, the candidate twice, then the control again. The table gives graph medians in milliseconds over seven samples per arm.
+
+| KV rows | Control A1 | Key maxima B1 | Key maxima B2 | Control A2 |
+| ---: | ---: | ---: | ---: | ---: |
+| 8,192 | 4.260 | 5.991 | 6.085 | 6.151 |
+| 65,536 | 34.349 | 33.275 | 33.126 | 34.570 |
+| 131,072 | 69.115 | 66.967 | 67.361 | 69.533 |
+| 172,288 | 92.279 | 88.412 | 88.482 | 91.800 |
+
+At 172,288 KV rows, the mean fell from 92.040 to 88.447 ms (3.90%). Both candidate runs took less time than either control at depths of 65,536 and above. At 8,192 rows, both candidates fell within the control spread.
+
+I checked eight cases on the CPU and eight on Vulkan in each arm. The dense and packed outputs matched bit for bit within each case. The largest absolute error against the CPU reference was 0.00031209. I verified the key maxima route at 1,024 queries. The lowest samples were 2,062.543 MiB of free VRAM and 10.536 GiB of MemAvailable. I verified production independently after the fixture released the GPU lock.
