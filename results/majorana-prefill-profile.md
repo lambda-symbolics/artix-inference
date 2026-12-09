@@ -891,3 +891,24 @@ I compared the outputs bit for bit using the [routed fixture](https://github.com
 | Skewed | 2.656265 | 2.703954 | 1.795% |
 
 I averaged six medians per arm from three ABBA blocks. Each median covers 17 untraced graph runs after three warmups. I kept the two-block prefetch and skipped the model replay. The lowest samples were 3,165.781 MiB of free VRAM and 10.296 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Measure the dynamic short convolution
+
+I ran one full-window Majorana retrieval on the RX 7800 XT with [fixed Vulkan profiler labels](https://github.com/lambda-symbolics/llama.cpp/commit/b567e07). I kept batch and microbatch at 1,024 and enabled the far-bias epilogue. The run retrieved the exact answer from 172,063 uncached tokens, generated 129 tokens and passed the ticket round trip.
+
+| Timed operation | Dispatches in prefill | Sum of GPU timestamps (s) |
+| --- | ---: | ---: |
+| Lag copy (`CONT`) | 10,944 | 0.151 |
+| Lag multiply | 10,944 | 0.324 |
+| Unfused lag add | 8,208 | 0.164 |
+| Fused last lag add and residual add | 2,736 | 0.059 |
+| Input concatenation | 2,736 | 0.031 |
+| Static convolution in the dynamic path | 2,736 | 0.033 |
+| Residual scale | 2,736 | 0.057 |
+| Total | 41,040 | 0.819 |
+
+I counted 167 full and four partial prefill microbatches. I verified the expected dispatch counts for four taps and 16 dynamic convolutions per microbatch. I excluded the ticket and the 128 single-token decode graphs from the table. The named dispatches in those phases accounted for 0.073 and 0.093 GPU s, respectively.
+
+I used Vulkan timestamps after individual dispatches, including existing fusions. The timestamps and barriers can change execution time. These sums do not predict the elapsed time saved by a fusion. The lag copies, multiplies and adds accounted for 0.698 GPU s, so I did not pursue lag fusion to close the 83.595 s gap to Qwen.
+
+The fit estimate left 761 MiB of free VRAM. The lowest samples were 2,172.891 MiB of free VRAM and 13.312 GiB of MemAvailable. I verified the restored production worker after releasing the GPU lock.
