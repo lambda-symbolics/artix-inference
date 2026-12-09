@@ -926,3 +926,16 @@ I verified that the backend selected the candidate pipeline in all five compact 
 | 172,288 | 87.481974 | 87.758184 | 0.316% |
 
 I averaged six medians per arm from three ABBA blocks. Each median covers 11 untraced graph runs after three warmups. The candidate missed the 5% threshold, so I kept the original kernel and skipped the model replay. The lowest samples were 2,398.266 MiB of free VRAM and 10.551 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Reuse packed weights in the routed Q2_K projection
+
+I tested [packed weight reuse](https://github.com/lambda-symbolics/llama.cpp/commit/cf637e1) on the RX 7800 XT. The candidate loads the packed codes, scales and scale factors once for four consecutive reduction steps. I kept the 64×64 output tile, the 32-wide reduction step and the order of the F16 matrix operations.
+
+I verified that the candidate ran on balanced, skewed and skipped routes at 1,024 tokens. The Q2_K case at 256 tokens and the Q4_0 case at 1,024 tokens used the original pipelines. All five outputs matched bit for bit. The largest relative RMS error against the sampled CPU reference was 0.0050656197 across the five cases.
+
+| Routing at 1,024 tokens | Control (ms) | Packed weight reuse (ms) | Time reduction |
+| --- | ---: | ---: | ---: |
+| Balanced | 4.680753 | 4.448860 | 4.954% |
+| Skewed | 4.543393 | 4.328366 | 4.733% |
+
+I averaged six medians per arm from three ABBA blocks. Each median covers 17 untraced graph runs. Both candidate medians were faster than both controls in every block. Neither layout met the 5% threshold, so I skipped the model replay. The lowest samples were 3,172.500 MiB of free VRAM and 10.542 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
