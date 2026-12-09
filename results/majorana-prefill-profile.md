@@ -912,3 +912,17 @@ I counted 167 full and four partial prefill microbatches. I verified the expecte
 I used Vulkan timestamps after individual dispatches, including existing fusions. The timestamps and barriers can change execution time. These sums do not predict the elapsed time saved by a fusion. The lag copies, multiplies and adds accounted for 0.698 GPU s, so I did not pursue lag fusion to close the 83.595 s gap to Qwen.
 
 The fit estimate left 761 MiB of free VRAM. The lowest samples were 2,172.891 MiB of free VRAM and 13.312 GiB of MemAvailable. I verified the restored production worker after releasing the GPU lock.
+
+## Read attention scores from registers
+
+I tested [a wave64 register transpose](https://github.com/lambda-symbolics/llama.cpp/commit/c88acf6) on the RX 7800 XT. The candidate exchanges bits between lanes to read the score fragments without writing them to shared memory. Both arms used staged F16 keys and values, F32 accumulation, tiles of 64 query rows by 32 key columns, and the far-bias epilogue.
+
+I verified that the backend selected the candidate pipeline in all five compact cases. The final outputs of those cases and the dense fallback matched bit for bit across 51,695,616 bytes per arm. The largest absolute error against the CPU reference was 0.00028406316 across four cases per arm. The backend trace identifies the pipeline. I did not verify that the compiler removed the fallback inside the shader.
+
+| KV cells at 1,024 queries | Shared memory (ms) | Register transpose (ms) | Time increase |
+| ---: | ---: | ---: | ---: |
+| 8,192 | 5.550187 | 5.576387 | 0.472% |
+| 65,536 | 31.744913 | 31.951284 | 0.650% |
+| 172,288 | 87.481974 | 87.758184 | 0.316% |
+
+I averaged six medians per arm from three ABBA blocks. Each median covers 11 untraced graph runs after three warmups. The candidate missed the 5% threshold, so I kept the original kernel and skipped the model replay. The lowest samples were 2,398.266 MiB of free VRAM and 10.551 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
