@@ -1074,3 +1074,20 @@ I checked the selected pipelines and specialization values in the [routed fixtur
 | Skewed | 4.112466 | 3.652807 | 11.177% |
 
 I used the candidate build in both timed arms. Each entry is the mean of six medians from three ABBA blocks. Each median covers 17 untraced graph runs after three warmups. In every block the slower candidate median was below 95% of the faster control median. The 486 resource samples recorded at least 3,135.820 MiB of free VRAM and 6.341 GiB of MemAvailable. I verified the idle production worker after releasing the GPU lock.
+
+### Measure BM128 at the full window
+
+I used the same BM128 Vulkan library in both arms. I kept combined routed reuse on and set `GGML_VK_TRY_MAJORANA_Q2_K_BM128` to `0` in A and `1` in B. Both arms used a 176,128-token slot and batch and microbatch sizes of 1,024.
+
+In the short trace, both arms processed 16,435 uncached tokens and generated 95 tokens. Both passed exact retrieval and the ticket round trip. I verified the tile and all specialization values for 720 routed Q2_K dispatches per arm. The sequence of 72 compact attention dispatches matched across arms, including the 64 dispatches at 1,024 queries.
+
+| Run | Engine prefill (s) | HTTP request (s) | Free VRAM minimum (MiB) | MemAvailable minimum (GiB) |
+| --- | ---: | ---: | ---: | ---: |
+| A1 | 167.913576 | 171.367167 | 1,972.988 | 13.166 |
+| B1 | 164.949909 | 168.402464 | 2,068.988 | 13.147 |
+| B2 | 165.157005 | 168.618135 | 1,860.988 | 13.197 |
+| A2 | 168.306097 | 171.762037 | 2,052.988 | 13.171 |
+
+I started a fresh worker for every run and timed the four runs without tracing. All four processed 172,063 uncached tokens and generated 129 tokens. All passed exact retrieval and the ticket round trip. The fit estimate left 761 MiB of free VRAM in both arms.
+
+Mean engine prefill fell from 168.110 s to 165.053 s (1.82%). Mean HTTP time fell from 171.565 s to 168.510 s (1.78%). The slower B run beat the faster A run by 2.757 s in engine time. The mean for B was 76.222 s above the separate [live Qwen result](qwen-paired-attention.md) of 88.832 s at 172,016 uncached tokens. I verified the restored production worker after releasing the GPU lock. I did not deploy BM128.
