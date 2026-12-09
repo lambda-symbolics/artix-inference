@@ -995,3 +995,19 @@ The traces confirmed that A used `matmul_quant_f16_f16acc_aligned_2` and B used 
 I used a fresh process for each leg. Each median covers 20 graph executions after four warmups and includes activation conversion. The first control was much faster than the other controls. I kept it in the comparison. The mean of the six medians rose from 0.9485 to 0.9761 ms. The candidate was faster in blocks 2 and 3, but neither block reached a 5% reduction. I did not run a model replay or deploy dense reuse.
 
 The 63 resource samples recorded at least 3,399.652 MiB of free VRAM and 6.645 GiB of MemAvailable. I left the idle Majorana production worker loaded and verified the paired profile after releasing the GPU lock.
+
+## Widen the shared-memory pitch in staged attention
+
+I tested [a wider row pitch](https://github.com/lambda-symbolics/llama.cpp/commit/e820b5979242913cb7a80d425c6515bc33e36ac2) for the shared slab used by scores, queries and probabilities. I increased the row pitch from 9 to 11 `vec4` elements and added 2 KiB to the slab per workgroup. I used the same staged F16 keys and values in both arms. Both arms used wave64 and F32 accumulation, with tiles of 64 query rows by 32 key columns. I did not change the arithmetic or the causal mask.
+
+I verified the two pitches in the traces for all five compact cases. The compact cases and the dense fallback matched bit for bit across 51,695,616 bytes per arm. The largest absolute error against the CPU reference was 0.00028406316 across four cases per arm.
+
+| KV cells at 1,024 queries | Control (ms) | Wider pitch (ms) | Change in time |
+| --- | ---: | ---: | ---: |
+| 8,192 | 5.530460 | 5.553815 | +0.422% |
+| 65,536 | 31.696008 | 31.650521 | −0.144% |
+| 172,288 | 87.439479 | 87.221646 | −0.249% |
+
+I averaged six medians per arm from three ABBA blocks. Each median covers 11 untraced graph runs after three warmups. At 172,288 cells, both candidate medians were below both controls in one block out of three. I kept the original pitch and skipped the model replay because the reduction fell short of 5% at every depth.
+
+I recorded 455 resource samples. The minima were 2,361.551 MiB of free VRAM and 4.633 GiB of MemAvailable. I verified the idle production worker after releasing the GPU lock.
