@@ -608,3 +608,17 @@ All five output comparisons matched bit for bit. I verified that the candidate u
 | 172,288 | 89.837921 | 93.336463 | +3.89% |
 
 Each value is the mean of six medians from three ABBA blocks. Each median covers 11 untraced executions at 1,024 queries after three warmups. At both deeper extents, every early-load median was slower than both controls in the same block. I kept the original load order and skipped the model comparison. The lowest samples were 2,396.531 MiB of free VRAM and 10.478 GiB of MemAvailable. I verified production after releasing the GPU lock.
+
+## Group attention workgroups by KV head
+
+I tested [a different workgroup order](https://github.com/lambda-symbolics/llama.cpp/commit/2ed6283) on the RX 7800 XT. The candidate puts the three query heads that read the same K and V next to each other on the X axis of the dispatch. Both arms use the same staged F16 cache, compact causal masks, Br64/Bc32 tiles and F32 accumulation. The order of operations within a workgroup does not change.
+
+All six [fixture comparisons](https://github.com/lambda-symbolics/llama.cpp/blob/ee18186/tests/test-majorana-attn.cpp) matched bit for bit. I verified that both arms used compact masks in five cases and that only the candidate used the new order in the three eligible cases.
+
+| KV cells | Control (ms) | Grouped by KV head (ms) | Change |
+| ---: | ---: | ---: | ---: |
+| 8,192 | 5.730887 | 5.719016 | -0.21% |
+| 131,072 | 67.948580 | 67.994532 | +0.07% |
+| 172,288 | 90.079043 | 89.911726 | -0.19% |
+
+Each value is the mean of six medians from three ABBA blocks. Each median covers 11 untraced executions at 1,024 queries after three warmups. At 131,072 cells, neither candidate in any block was 5% faster than the faster control. I kept the original order and skipped the model comparison. The lowest samples were 2,398.230 MiB of free VRAM and 10.405 GiB of MemAvailable. I verified production after releasing the GPU lock.
