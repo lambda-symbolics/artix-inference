@@ -1,4 +1,6 @@
-# Tuning the deployed Qwen backend
+# Qwen tuning trials
+
+This page records earlier Qwen trials. See the [compact prefill rollout](results/compact-prefill-live.md) for the deployed timings and [Setup](SETUP.md#add-majorana-and-deploy-compact-prefill) for the active profile.
 
 ## Router and storage
 

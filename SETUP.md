@@ -1,6 +1,6 @@
 # Set up the inference host
 
-The tested host has an RX 7800 XT (gfx1101, 16 GiB VRAM), a Ryzen 5 5500GT, 16 GiB system RAM and a local SSD. The server executable is from [llama.cpp at 1579b02](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The deployed Vulkan library is from [cda4d15](https://github.com/lambda-symbolics/llama.cpp/commit/cda4d15718bf9437a8638127033455b6d39812e6). The server implementation is from [692c855](https://github.com/lambda-symbolics/llama.cpp/tree/692c855ab47b1e690d7756c7d0ab4cd65dd32cc8).
+The tested host has an RX 7800 XT (gfx1101, 16 GiB VRAM), a Ryzen 5 5500GT, 16 GiB system RAM and a local SSD. The server executable is from [llama.cpp at 1579b02](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The deployed engine libraries are from [b81a7a0](https://github.com/lambda-symbolics/llama.cpp/commit/b81a7a0). The deployed server implementation is from [692c855](https://github.com/lambda-symbolics/llama.cpp/tree/692c855ab47b1e690d7756c7d0ab4cd65dd32cc8).
 
 The tested package versions are in [artix-packages.txt](configs/artix-packages.txt). This guide starts from Artix with s6 installed. Install `wireguard-tools` and `wireguard-s6`. Provision your tunnel with your own keys and peers. The packaged `wireguard` service reads `WG_INTERFACE` from `/etc/s6/config/wireguard.conf` and defaults to `wg0`. Its `wg-quick` configuration belongs in `/etc/wireguard/` on the host.
 
@@ -55,7 +55,7 @@ The router preloads Qwen and allows one loaded model. The worker listens on an e
 
 Install the [first sparse build](SPARSE-PREFILL.md) from the stock cached router, then the [faster prefill build](PREFILL-KERNELS.md) from the sparse router. For each, set `LLAMA_URL` to your WireGuard origin and run `sh deploy-sparse.sh /absolute/path/to/that/build/bin/libggml-vulkan.so.1` with the GPU reserved. For the second switch also export `PREFILL_BUILD=d4e7672`. Keep the stock library in place. To undo the second switch, use `router-sparse-176128.conf` with the rollback steps below.
 
-From the faster prefill profile, install the [LRU prefix cache](PREFIX-CACHE.md). With the same tool-check files, set `CACHE_REV=692c855` and run `sh deploy-cache.sh /absolute/path/to/build/bin/libllama-server-impl.so`. The scripts check both model aliases and their windows, then reload Qwen. The active settings are in `configs/llama.conf`.
+From the faster prefill profile, install the [LRU prefix cache](PREFIX-CACHE.md). With the same tool-check files, set `CACHE_REV=692c855` and run `sh deploy-cache.sh /absolute/path/to/build/bin/libllama-server-impl.so`. The scripts check both model aliases and their windows, then reload Qwen. The checked-in `configs/llama.conf` is an earlier profile. See [the deployed profile](#add-majorana-and-deploy-compact-prefill) below.
 
 After installing the LRU cache, install the routed and scoped FP16 Vulkan builds in that order. See [the qualification results and rollback profiles](PREFILL-KERNELS.md).
 
@@ -105,22 +105,44 @@ The `router-lru-gsq-combined-176128` profile changes the Vulkan library and enab
 
 To inspect the loaded worker without a restart, run `sh deploy-combined.sh verify` with the same `LLAMA_URL`. To restore `c4e00d0`, reserve the service and run `sh deploy-combined.sh rollback`. If the worker is busy, verify the live profile separately from the configuration file on disk.
 
+## Add Majorana and deploy compact prefill
+
+Reserve the service for both deployments. Run the scripts as root on the inference host.
+
+1. Start from the combined `cda4d15` profile. Prepare and verify the Majorana Q2_K GGUF as described in the [conversion report](results/majorana-1.md). Set `LLAMA_URL` to the WireGuard origin and run `sh deploy-majorana.sh deploy SHA256`. Replace `SHA256` with the verified hash of the GGUF. This adds Majorana to the [two-model base preset](configs/models-lru-176128.ini) and installs `models-lru-majorana-176128.ini`.
+2. Use the qualified `b81a7a0` engine libraries and the two qualified Qwen replay fixtures. Run `sh deploy-compact.sh deploy /absolute/path/to/libraries /absolute/path/to/A.json /absolute/path/to/B.json` with the same `LLAMA_URL`. This enables `LLAMA_TRY_COMPACT_QSA=1` and uses the same three-model preset. See the [live qualification](results/compact-prefill-live.md).
+
+| Alias | Batch | Microbatch | Thinking budget (tokens) | K cache | V cache |
+| --- | ---: | ---: | ---: | --- | --- |
+| `qwen4-35b-a3b` | 896 | 896 | 768 | Q8_0 | Q8_0 |
+| `inkling-2-mini` | 512 | 128 | 512 | Q8_0 | Q4_0 |
+| `majorana-1` | 512 | 128 | 512 | Q8_0 | Q4_0 |
+
+Each alias uses six threads and one 176,128-token slot. The [host prompt cache](PREFIX-CACHE.md) has a 12 GiB ceiling and a 4 GiB available-RAM target. Compact decode and MTP are off.
+
+To restore `cda4d15` and keep all three aliases, reserve the service and run `sh deploy-compact.sh rollback` with the same `LLAMA_URL`. The restart clears the prompt cache.
+
 ## Connect from Autolith
 
-Add [the provider forms](configs/autolith-init.lisp) to your Autolith `init.lisp` on each client. Replace `192.0.2.1` there as well. Choose `artix/qwen4-35b-a3b` or `artix/inkling-2-mini`. The local tests used low reasoning effort. For clients that take an OpenAI base URL instead of a completion endpoint, use `http://192.0.2.1:8080/v1` with your own address.
+Add [the provider forms](configs/autolith-init.lisp) to your Autolith `init.lisp` on each client. Replace `192.0.2.1` with the WireGuard address. Choose `artix/qwen4-35b-a3b`, `artix/inkling-2-mini` or `artix/majorana-1`. The local tests used low reasoning effort. If your client takes an OpenAI base URL instead of a completion endpoint, use `http://192.0.2.1:8080/v1` with your own address.
 
 From a trusted peer, use the following checks after substituting the address:
 
 ```sh
 u=http://192.0.2.1:8080
 curl -fsS "$u/health"
-curl -fsS "$u/v1/models"
+curl -fsS "$u/v1/models?autoload=false"
 curl -fsS "$u/props?model=qwen4-35b-a3b&autoload=false" | jq '{slots:.total_slots,context:.default_generation_settings.n_ctx}'
 curl -fsS "$u/metrics?model=qwen4-35b-a3b&autoload=false" | grep -E '^llamacpp:requests_(processing|deferred) '
 ```
 
-Expect one slot and a context of 176128. `autoload=false` lets you inspect a loaded worker without evicting it for the other model. A healthy router alone does not establish that the worker can answer a chat.
+Expect one slot and a context of 176128. If Qwen is not loaded, use the currently loaded alias in the last two requests. With `autoload=false`, the requests do not load a model. A healthy router alone does not establish that the worker can answer a chat.
 
 ## Roll back a profile change
 
-Reserve the service and check that both request counters are zero. Stop `llama-srv` with `s6 live stop -t 60000 llama-srv`, copy the chosen file from `/etc/s6/config/llama-profiles/` over `/etc/s6/config/llama.conf`, and run `s6 live start -t 120000 llama-srv`. Use `router-prefill-176128.conf` to undo the LRU change without changing the Vulkan kernels, or `router-cached-176128.conf` to restore stock Vulkan with the 512-token microbatch and host prompt cache. Repeat the peer checks. Restarting clears warm conversation state.
+Use the rollback command for the active profile. If you need to roll back an earlier profile manually:
+
+1. Reserve the service. Take `/var/lib/llama/benchmarks/gpu.lock` with `flock -n` and hold it through the verification.
+2. Use `autoload=false` to confirm that exactly one alias is loaded. Check that the alias reports exactly one processing counter and one deferred counter. Both counters must be zero.
+3. Stop `llama-srv` with `s6 live stop -t 60000 llama-srv`. Copy the chosen file from `/etc/s6/config/llama-profiles/` over `/etc/s6/config/llama.conf`. Use `router-prefill-176128.conf` to undo the LRU change without changing the Vulkan kernels. Use `router-cached-176128.conf` to restore stock Vulkan with the 512-token microbatch and host prompt cache.
+4. Run `s6 live start -t 120000 llama-srv` and repeat the peer checks. The restart clears the prompt cache.

@@ -1,13 +1,25 @@
 # Artix inference on the RX 7800 XT
 
-Two people can use Qwen4-35B-A3B from separate Autolith conversations on a 16 GiB Radeon RX 7800 XT. The Artix s6 service accepts OpenAI-compatible requests over WireGuard. It runs one request at a time. Both users can use the full 176,128-token window on their respective turns.
+Run Qwen, Inkling or Majorana from Autolith on a 16 GiB Radeon RX 7800 XT. The Artix s6 service accepts OpenAI-compatible requests over WireGuard. Each model has one 176,128-token slot. The service only loads one model at a time.
 
-The live Qwen worker processed 172,016 uncached tokens in **94.58 seconds**, down from 98.38 seconds on the previous build. Both returns to the 172k and 78k histories required 23 new prompt tokens. See the [live replay](results/qwen-gsq-prefill.md#deploy-the-combined-build).
+## What runs on Artix
 
-Use `artix/qwen4-35b-a3b` in Autolith. `artix/inkling-2-mini` is the alternate. Saved prompt states have no time limit. The cache drops older entries when it needs space. Switching models unloads the previous worker and discards its cache.
+Select `artix/qwen4-35b-a3b`, `artix/inkling-2-mini` or `artix/majorana-1` in Autolith. Switching models unloads the previous worker and clears the prompt cache. Saved prompt states use RAM and have no expiry time. The [LRU cache](PREFIX-CACHE.md) evicts the least recently used states first if it needs space.
 
-* [Machine specifications](HARDWARE.md): CPU, GPU, RAM, motherboard, PCIe link and model storage.
-* [Setup and rollback](SETUP.md): engine revision, model sources, s6 definitions, client settings and health checks.
-* [Measurements](MEASUREMENTS.md): cold prefill, alternating chats, tool use, backend comparisons and the limits of the tests.
-* [Live service and tuning trials](TUNING.md): deployed router timings, memory use and follow-up experiments.
-* [Active model preset](configs/models-lru-176128.ini) and [previous preset](configs/models-cached-176128.ini).
+The deployed engine is llama.cpp `b81a7a0`. During the [live Qwen replay](results/compact-prefill-live.md), I measured **92.362 s** of prefill for 172,016 uncached tokens. The full request took 92.580 s over HTTP. Returning to either the 172k or the 78k chat required 23 new prompt tokens.
+
+## Full-window trials outside production
+
+| Trial | Uncached tokens | Mean engine prefill, control to candidate |
+| --- | ---: | ---: |
+| [Qwen paired attention with row reuse](results/qwen-paired-attention.md#measure-reuse-in-qwen) | 172,016 | 90.308 s to **88.906 s** |
+| [Majorana routed Q2_K reuse](results/majorana-prefill-profile.md#measure-combined-reuse-at-the-full-window) | 172,063 | 172.435 s to **168.167 s** |
+
+I started four fresh workers for each comparison. Neither candidate was deployed.
+
+## Docs
+
+* [Setup and rollback](SETUP.md) includes the deployed settings, model sources and client setup.
+* [Machine specifications](HARDWARE.md) cover the GPU, CPU, RAM and storage.
+* [Measurements](MEASUREMENTS.md) cover earlier baselines, alternating chats and tool use.
+* [Qwen tuning trials](TUNING.md) cover memory use and kernel experiments.

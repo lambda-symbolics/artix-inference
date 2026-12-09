@@ -1,5 +1,7 @@
 # Measurements on the RX 7800 XT
 
+Start with the [compact prefill rollout](results/compact-prefill-live.md) for the live timings. The measurements below cover earlier profiles.
+
 ## Cold prefill and the cost of switching chats
 
 On December 5, 2026, we sent the same 172,016-token prompt to Qwen twice, once per configuration. Each run started with zero cached tokens. An override was buried one-third of the way through a synthetic ledger. Qwen returned the correct word on both runs. The weights, GPU placement, 176,128-token window, 512-token logical batch and Q8_0 key/value precision were the same.
@@ -24,7 +26,7 @@ We then sent two separate chats in order A, B, A, B. Each follow-up asked for it
 
 Peak sampled board memory use was 14.81 GiB. System `MemAvailable` did not fall below 10.61 GiB during this test. These are samples, not reservations. After installing the profile, we repeated the pattern over WireGuard with two chats that shared the same tools and system prefix. B reused 5,018 tokens from A. On return, each chat evaluated 21 new tokens, answered correctly and took about 1.43s.
 
-Qwen has one active slot plus a 5120 MiB limit for saved prompt states in system RAM. `slot-prompt-similarity = 0.90` selects by token-prefix overlap. There is no time-based expiry in the tested prompt cache. Under the memory limit, older saved states are discarded to make room. A restart or model switch clears the cache. Changes near the start of the prompt can force prefill even if the old state is still present. Neither user needs a cache key or a keepalive. Inkling still uses the original settings without the host prompt cache.
+In the tuned stock profile, Qwen had one active slot and a 5,120 MiB limit for saved prompt states in system RAM. `slot-prompt-similarity = 0.90` selected states by token-prefix overlap. Saved states had no expiry time. The worker discarded older states to make room. A restart or model switch cleared the cache. Changes near the start of the prompt could force prefill even if the old state was still present. Neither user needed a cache key or a keepalive. Inkling used the original settings without the host prompt cache.
 
 ## Autolith and generation
 
