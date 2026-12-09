@@ -763,3 +763,16 @@ I used the memory estimator on the [qualified Majorana build](https://github.com
 | 1,536 | 2,405 | 3,382 | −1,078 |
 
 Of the larger widths, 1,152 was the only one that passed the planning screen. These estimates do not establish runtime fit. I ran the estimator without stopping production and verified the worker after releasing the GPU lock.
+
+### Compare 1,024 and 1,152 on the short replay
+
+I used the same build and started a fresh worker for every run. I compared 1,024, 1,152, 1,152 and then 1,024 without tracing. The context was 176,128 tokens in every run.
+
+| Run | Batch and microbatch | Engine prefill (s) | HTTP request (s) | Generated tokens | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 1,024 | 12.363714 | 13.898277 | 95 | 3,081.980 | 13.340 |
+| B1 | 1,152 | 14.596657 | 16.207024 | 98 | 2,687.914 | 12.976 |
+| B2 | 1,152 | 14.650808 | 16.254801 | 98 | 2,687.926 | 13.040 |
+| A2 | 1,024 | 12.383957 | 13.913166 | 95 | 3,081.980 | 13.339 |
+
+All four runs processed 16,435 uncached tokens, retrieved the exact answer and passed the ticket round trip. Mean engine time rose from 12.374 to 14.624 s (18.18%). I kept 1,024 for the full-window comparison and verified the restored production worker after releasing the GPU lock.
