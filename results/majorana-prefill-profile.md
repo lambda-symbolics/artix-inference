@@ -776,3 +776,17 @@ I used the same build and started a fresh worker for every run. I compared 1,024
 | A2 | 1,024 | 12.383957 | 13.913166 | 95 | 3,081.980 | 13.339 |
 
 All four runs processed 16,435 uncached tokens, retrieved the exact answer and passed the ticket round trip. Mean engine time rose from 12.374 to 14.624 s (18.18%). I kept 1,024 for the full-window comparison and verified the restored production worker after releasing the GPU lock.
+
+## Apply far attention bias after the score matmul
+
+I tested [an opt-in CM1 shader change](https://github.com/lambda-symbolics/llama.cpp/commit/6a9b0f4) on the RX 7800 XT. If every key in the tile is visible and the row uses the far bias for all keys, the shader adds the same bias directly to every score after the matrix multiplication. It computes the per-column bias after the multiplication in the other cases. Both arms used compact causal masks, staged F16 K and V, Br64/Bc32 tiles and F32 accumulation.
+
+All 12,923,904 outputs per arm matched bit for bit across five compact cases and one dense fallback. The largest absolute error against the CPU reference was 0.00028406316 in both arms. One compact case used two KV splits. The others used one.
+
+| KV cells at 1,024 queries | Control (ms) | Far bias after matmul (ms) | Time reduction |
+| ---: | ---: | ---: | ---: |
+| 8,192 | 5.744013 | 5.551779 | 3.347% |
+| 65,536 | 33.503256 | 32.035732 | 4.380% |
+| 172,288 | 92.239750 | 87.526549 | 5.110% |
+
+Each entry is the mean of six medians from three ABBA blocks. Each median covers 11 untraced graph executions after three warmups. At all three extents, both candidate medians were faster than both controls in every block. The deepest case passed the 5% fixture threshold. The lowest samples were 2,142.484 MiB of free VRAM and 10.423 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
