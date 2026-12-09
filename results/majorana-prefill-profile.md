@@ -648,3 +648,7 @@ I tested the [CM1 writeback fusion](https://github.com/lambda-symbolics/llama.cp
 Each value is the mean of six medians from three ABBA blocks. Each median covers 21 untraced executions after warmup. Both fused medians were faster than both controls in all blocks for both orders.
 
 I compared 50,380,800 values bit for bit per order and counted zero fused dispatches in the control and two in the candidate. I also compared three fallbacks bit for bit. An additional consumer, a different bin count, and a strided sink each prevented fusion. The maximum absolute error against the fixture oracle was 4.77e-7. The lowest samples were 3,175.809 MiB of free VRAM and 10.449 GiB of MemAvailable. I verified production after releasing the GPU lock.
+
+### Verify dispatch on the model
+
+I tested the same build at 16,435 uncached tokens with compact masks, SiTU and depth mixing enabled in both arms. Both arms passed exact retrieval and the ticket round trip. Both generated 95 tokens. I counted no bias fusions in the control and 720 in the candidate. I counted 2,400 depth-mix dispatches and 9,888 SiTU dispatches in each arm. The original parser expected the wrong bias label. I corrected the parser and checked the existing complete timing blocks without repeating the request. I verified the restored production worker. The short run was instrumented, so I did not use it to qualify prefill speed.
