@@ -681,3 +681,18 @@ The five compact cases and the dense fallback matched bit for bit across 12,923,
 | 172,288 | 89.854757 | 87.185011 | 2.97% |
 
 Each value is the mean of six medians from three ABBA blocks. Each median covers 11 untraced graph executions after three warmups. Both candidate medians were faster than both controls in every block at all three extents. The deepest case missed the required 5% reduction, so I skipped a full-model run. The lowest samples were 2,142.465 MiB of free VRAM and 10.463 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Quantize SiTU output directly to Q8_1
+
+I tested a [shader that combines SiTU and Q8_1 quantization](https://github.com/lambda-symbolics/llama.cpp/commit/afa5e7f). It writes Q8_1 blocks without writing the intermediate F32 activation. In a [standalone Vulkan fixture](https://github.com/lambda-symbolics/llama.cpp/blob/d9313fd/tests/test-majorana-situ-q8-bytes.cpp), I compared the packed bytes with the output of separate SiTU and quantization shaders on the RX 7800 XT.
+
+| Subgroup size | Rows at width 1,152 | Bytes compared | Bytes that differed |
+| ---: | ---: | ---: | ---: |
+| 32 | 257 | 333,072 | 0 |
+| 32 | 8,192 | 10,616,832 | 0 |
+| 64 | 257 | 333,072 | 0 |
+| 64 | 8,192 | 10,616,832 | 0 |
+
+I used seeded inputs of varied magnitudes and included a zero block. At 257 rows I also limited the number of workgroups to exercise the loop over blocks. The lowest samples were 3,467.023 MiB of free VRAM and 13.463 GiB of MemAvailable.
+
+The first [graph fixture](https://github.com/lambda-symbolics/llama.cpp/commit/9292f1d) did not select the new fusion at 1,024 tokens. Both arms used ordinary SiTU in all three cases. I skipped graph timings for that revision because it did not test the fused path. I verified the production worker after both fixtures.
