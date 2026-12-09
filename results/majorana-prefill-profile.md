@@ -379,6 +379,18 @@ At 172,288 KV rows, the mean fell from 92.040 to 88.447 ms (3.90%). Both candida
 
 I checked eight cases on the CPU and eight on Vulkan in each arm. The dense and packed outputs matched bit for bit within each case. The largest absolute error against the CPU reference was 0.00031209. I verified the key maxima route at 1,024 queries. The lowest samples were 2,062.543 MiB of free VRAM and 10.536 GiB of MemAvailable. I verified production independently after the fixture released the GPU lock.
 
+## Compare key tile maxima at the full window
+
+I used the same staged Q8 keys and Q4 values, the same packed positions and the same 32-column far-bias path in both arms. I set the batch and microbatch to 1,024. The short replay checked that the candidate used the precomputed maxima and the control did not. Both short runs retrieved the exact answer from 16,435 uncached tokens and passed the ticket check.
+
+| Arm | Engine prefill (s) | HTTP request (s) | Generated tokens | Free VRAM (MiB) | MemAvailable (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control A1 | 219.091801 | 222.735347 | 136 | 1,765.852 | 12.942 |
+| Key maxima B1 | 218.141488 | 221.830645 | 136 | 1,661.852 | 13.007 |
+| Key maxima B2 | 218.443611 | 222.111965 | 136 | 1,589.848 | 12.986 |
+| Control A2 | 220.341436 | 224.006382 | 136 | 1,605.848 | 12.984 |
+
+All four full-window runs retrieved the exact answer from 172,063 uncached tokens and passed the ticket check. The mean engine time fell from 219.717 to 218.293 s (0.65%). The control times differed by 1.250 s, and the candidate times differed by 0.302 s. Both candidate times were below both control times. The mean HTTP request time fell from 223.371 to 221.971 s (0.63%). I verified the restored production worker independently. I did not deploy the candidate.
 ## Check a compact representation of the causal mask
 
 I tested [a row threshold for each KV cell](https://github.com/lambda-symbolics/llama.cpp/commit/de09320). The threshold is the first query row that can attend to the cell. The query count marks cells that all queries must mask. The representation requires one sequence and queries in causal order.
