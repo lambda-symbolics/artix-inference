@@ -465,3 +465,22 @@ I summed 13 complete timing blocks. The sums include the ticket round trip and d
 Of the attention groups, multiquery attention at KV extents of at least 8,192 took 61.326 GPU s. The subset at 131,072 or greater took 26.654 GPU s. At width 1,024, the routed Q2_K gate/up projection took 34.825 GPU s and the Q4_0 down projection took 12.791 GPU s. The largest other signatures included `MUL` (8.517 GPU s), `SUB` (5.191 GPU s) and `SCALE + SIGMOID + SCALE` (3.188 GPU s). The profiler grouped these by operation sequence, not by model tensor name, so these sums do not isolate SiTU.
 
 Both fit checks passed. The lowest samples were 2,106.930 MiB of free VRAM and 13.304 GiB of MemAvailable. I verified the restored production worker after releasing the GPU lock.
+
+## Compare query tile heights for compact Vulkan attention
+
+I tested [32 and 128 query rows per tile](https://github.com/lambda-symbolics/llama.cpp/commit/38cb8df) against 64 on the RX 7800 XT. All runs used the compact mask, 32 key columns, direct staging and far relative bias. I verified the query tile heights and `split_k=1` in a separate trace.
+
+Each entry is the median of 11 graph executions after three warmups. I ran the control, the candidate twice, then the control again for each candidate. The timings are for 1,024 queries.
+
+| Candidate rows | KV cells | Control A1 (ms) | Candidate B1 (ms) | Candidate B2 (ms) | Control A2 (ms) | Mean time increase |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 32 | 8,192 | 5.688504 | 6.015693 | 6.061881 | 5.703602 | 6.02% |
+| 32 | 65,536 | 32.993073 | 38.237054 | 38.475826 | 33.117339 | 16.04% |
+| 32 | 172,288 | 89.734143 | 109.366299 | 108.793853 | 90.101390 | 21.31% |
+| 128 | 8,192 | 5.723650 | 6.292078 | 6.310232 | 5.760681 | 9.73% |
+| 128 | 65,536 | 33.153217 | 38.651068 | 38.696535 | 33.245632 | 16.49% |
+| 128 | 172,288 | 90.028542 | 103.607552 | 103.473919 | 90.131697 | 14.94% |
+
+I compared every output bit in four cases: the fallback to 64 rows at 4,096 KV cells, a mask with holes at 8,192 cells, a partial tile with 1,003 queries and the deepest case at 172,288 cells. Both candidates matched the control bit for bit. The largest absolute error against the CPU reference was 0.00020025112 across the three oracle cases, which reached 8,192 cells.
+
+Both candidates took longer than either control at every depth. I kept 64 query rows and skipped a full-model comparison. The lowest samples were 2,398.391 MiB of free VRAM and 10.387 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
