@@ -579,3 +579,18 @@ Each entry is the median of 11 graph executions after three warmups at embedding
 ### Check depth-mix dispatch on Majorana
 
 I ran two instrumented requests at batch and microbatch 1,024. Both used compact causal masks and SiTU fusion. Both retrieved the exact answer from 16,435 uncached tokens and passed the ticket round trip. The original path generated 130 tokens and the fused path generated 95. I counted no depth-mix dispatches in the original path and 2,400 in the fused path. These counts include the ticket and decode. I used the profiler to check dispatch, not to compare latency. Both fit estimates left 761 MiB of free VRAM. I verified the restored production worker after releasing the GPU lock.
+
+### Compare depth-mix fusion at the full window
+
+I used Vulkan `fceb7da` at batch and microbatch 1,024 in all four uninstrumented runs. I enabled depth-mix fusion in B1 and B2. Both arms used compact causal masks and SiTU fusion. All four runs retrieved the exact answer from 172,063 uncached tokens and passed the ticket round trip.
+
+| Run | Engine prefill (s) | HTTP (s) | Generated tokens | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1 | 188.960317 | 192.562537 | 136 | 1,939.090 | 13.299 |
+| B1 | 178.731465 | 182.164441 | 129 | 1,813.988 | 13.253 |
+| B2 | 178.951050 | 182.409084 | 129 | 1,981.988 | 13.282 |
+| A2 | 189.447255 | 193.061222 | 136 | 2,502.996 | 13.287 |
+
+Mean engine prefill fell from 189.204 to 178.841 s (5.48%). Both fused runs took less time than either control. The control times differed by 0.487 s. Mean HTTP time fell from 192.812 to 182.287 s. The HTTP comparison includes seven fewer generated tokens per fused run.
+
+Both fit estimates left 761 MiB of free VRAM. I verified the restored production worker after releasing the GPU lock. I did not deploy the fusion. The qualified Qwen run took 88.906 s for 172,016 uncached tokens, 89.935 s less than the fused Majorana mean.
