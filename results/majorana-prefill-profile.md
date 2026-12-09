@@ -207,3 +207,19 @@ I ran the four combinations in one order and then in reverse order. Each entry i
 | 172,288 | 32.412 | 29.232 | 28.933 | 28.198 |
 
 At 172,288 cells, far-bin reuse reduced the time with shared loads by 1.02%. With far-bin reuse enabled, shared loads took 2.61% longer than direct loads. The two direct runs without far-bin reuse differed by 1.126 ms at 8,192 cells. The lowest samples were 2,395.598 MiB of free VRAM and 10.711 GiB of MemAvailable. I verified the production worker after the fixture. I kept direct loads for the full-window profile.
+
+## Profile packed positions, staging and far-bin reuse together
+
+I profiled the faster full-window configuration at batch 512 and microbatch 256. The instrumented run retrieved the exact answer after 172,063 uncached tokens and passed the ticket round trip. Engine prefill took 295.059 s and the HTTP request took 300.027 s. I used those times to check the run, not to compare uninstrumented latency. The lowest samples were 2,114.605 MiB of free VRAM and 13.246 GiB of MemAvailable. I verified the restored production worker after profiling.
+
+I attributed the GPU timestamps in 29 complete blocks to the first operation of each timed group. The sums include the ticket and retrieval decode. The projection groups include matrix-vector paths. These sums do not measure elapsed time or CPU work.
+
+| First operation | GPU s | Groups |
+| --- | ---: | ---: |
+| Attention | 92.969 | 44,064 |
+| Routed projection | 78.504 | 76,752 |
+| Dense projection | 39.863 | 692,682 |
+| Other | 67.345 | 2,421,636 |
+| Total | 278.680 | 3,235,134 |
+
+Deep multiquery attention accounted for 79.767 GPU s. Deep calls with at least 131,072 KV cells accounted for 34.234 GPU s. The largest non-attention group was the 256-token Q2_K routed gate and up projection, at 57.362 GPU s. The Q4_0 routed down projection at the same width accounted for 20.432 GPU s. I will compare wider microbatches to reduce the number of passes through those projections and the attention staging code.
