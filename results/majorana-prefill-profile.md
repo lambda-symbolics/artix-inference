@@ -575,3 +575,7 @@ I compared 39,296,912 weighted outputs per arm. The largest absolute error again
 | 5 | 3 | 2.711499 | 1.518468 | 1.526803 | 2.708915 |
 
 Each entry is the median of 11 graph executions after three warmups at embedding width 2,304 and 1,024 tokens. Both fused medians were below both controls for all eight shapes. The timings include the query projection and softmax in the fixture. The lowest samples were 3,348.414 MiB of free VRAM and 10.697 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+### Check depth-mix dispatch on Majorana
+
+I ran two instrumented requests at batch and microbatch 1,024. Both used compact causal masks and SiTU fusion. Both retrieved the exact answer from 16,435 uncached tokens and passed the ticket round trip. The original path generated 130 tokens and the fused path generated 95. I counted no depth-mix dispatches in the original path and 2,400 in the fused path. These counts include the ticket and decode. I used the profiler to check dispatch, not to compare latency. Both fit estimates left 761 MiB of free VRAM. I verified the restored production worker after releasing the GPU lock.
