@@ -466,6 +466,10 @@ Of the attention groups, multiquery attention at KV extents of at least 8,192 to
 
 Both fit checks passed. The lowest samples were 2,106.930 MiB of free VRAM and 13.304 GiB of MemAvailable. I verified the restored production worker after releasing the GPU lock.
 
+### Identify dense projection shapes in the same profile
+
+I grouped the existing timings by weight type and matrix dimensions. At width 1,024, the F32 shape with 1,025 bias bins, 24 heads and reduction width 16 accounted for 2.019 GPU s. The F32 shapes consistent with depth mixing accounted for 1.663 GPU s for the queries and 9.195 GPU s for the weighted outputs. I identified these groups by shape, not by tensor name. The groups can include fused work. These are not estimates of the time that a change would save.
+
 ## Compare query tile heights for compact Vulkan attention
 
 I tested [32 and 128 query rows per tile](https://github.com/lambda-symbolics/llama.cpp/commit/38cb8df) against 64 on the RX 7800 XT. All runs used the compact mask, 32 key columns, direct staging and far relative bias. I verified the query tile heights and `split_k=1` in a separate trace.
