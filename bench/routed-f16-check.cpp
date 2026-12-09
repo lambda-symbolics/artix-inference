@@ -155,11 +155,11 @@ void check(ggml_backend_t backend, ggml_type type, int n, bool skewed, bool perf
 
 int main(int argc, char ** argv) {
     const bool majorana = argc >= 4 && std::strcmp(argv[1], "majorana") == 0;
-    const bool majorana_width = argc == 6 && majorana &&
+    const bool majorana_width = majorana && (argc == 6 || (argc == 7 && std::strcmp(argv[5], "check") == 0)) &&
             (std::strcmp(argv[2], "q2_k") == 0 || std::strcmp(argv[2], "q4_0") == 0) &&
             (std::strcmp(argv[3], "256") == 0 || std::strcmp(argv[3], "512") == 0 ||
              std::strcmp(argv[3], "768") == 0 || std::strcmp(argv[3], "1024") == 0);
-    const bool write_output = majorana && argc == 5 && std::strcmp(argv[3], "check") == 0;
+    const bool write_output = majorana && (majorana_width ? argc == 7 : argc == 5 && std::strcmp(argv[3], "check") == 0);
     const int layout = majorana_width ? 4 : 2;
     const int mode = layout + 1;
     const bool routed_tile = (argc == 4 || write_output || majorana_width) && (majorana || std::strcmp(argv[1], "896") == 0) &&
@@ -169,7 +169,7 @@ int main(int argc, char ** argv) {
         std::fprintf(stderr, "Usage: %s <512|896>\n"
                              "       %s <896|majorana> <balanced|skewed> <check|perf>\n"
                                "       %s majorana <balanced|skewed> check <output-file>\n"
-                               "       %s majorana <q2_k|q4_0> <256|512|768|1024> <balanced|skewed> <check|perf>\n",
+                             "       %s majorana <q2_k|q4_0> <256|512|768|1024> <balanced|skewed> <check [output-file]|perf>\n",
                                argv[0], argv[0], argv[0], argv[0]);
         return 2;
     }
@@ -184,7 +184,7 @@ int main(int argc, char ** argv) {
             const ggml_type type = majorana_width && std::strcmp(argv[2], "q4_0") == 0 ? GGML_TYPE_Q4_0 : GGML_TYPE_Q2_K;
             const int width = majorana_width ? std::atoi(argv[3]) : 256;
             check(backend.get(), type, width, std::strcmp(argv[layout], "skewed") == 0,
-                    std::strcmp(argv[mode], "perf") == 0, true, write_output ? argv[4] : nullptr);
+                    std::strcmp(argv[mode], "perf") == 0, true, write_output ? argv[mode + 1] : nullptr);
         } else if (routed_tile) {
             for (ggml_type type : {GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ3_S}) {
                 check(backend.get(), type, n, std::strcmp(argv[2], "skewed") == 0, std::strcmp(argv[3], "perf") == 0);
