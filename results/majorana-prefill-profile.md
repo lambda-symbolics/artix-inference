@@ -177,3 +177,18 @@ The packed and dense outputs matched bit for bit in five cases per arm on the RX
 | 172,288 | 32.141 | 28.207 | 28.356 | 32.117 |
 
 Each entry is the median of seven attention graph executions at 256 queries after three warm-ups. The timings include F16 conversion and exclude input upload. At 172,288 cells the mean fell from 32.129 ms to 28.282 ms (11.98%). The controls differed by 1.138 ms at 8,192 cells. The lowest samples during the build and fixture were 1,893.023 MiB of free VRAM and 10.546 GiB of MemAvailable. I verified the production worker after the fixture.
+
+### Full-window far-bin comparison
+
+I used the same Vulkan library from `69362f3` and the same model libraries from `705f261` in all four runs. I kept packed positions and direct staged loads enabled at batch 512 and microbatch 256. I enabled `GGML_VK_TRY_MAJORANA_FAR_BIAS` in B1 and B2. In a separate short run I verified 36 Vulkan splits that used packed positions and 272 attention calls that selected far-bin reuse. I disabled tracing for the timed runs.
+
+All four runs retrieved the exact answer after 172,063 uncached tokens. All four passed the ticket round trip and generated 138 tokens.
+
+| Run | Engine prefill (s) | HTTP (s) | Decode (tok/s) | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A1 | 276.546 | 280.253 | 40.014 | 2,104.730 | 13.214 |
+| B1 | 269.012 | 272.722 | 39.950 | 2,146.734 | 13.241 |
+| B2 | 268.925 | 272.638 | 39.941 | 2,146.695 | 13.222 |
+| A2 | 277.207 | 280.914 | 39.928 | 2,110.734 | 13.239 |
+
+Mean engine prefill fell from 276.877 s to 268.969 s (2.86%). Mean HTTP time fell from 280.583 s to 272.680 s (2.82%). I verified the restored production worker after the trial. I did not deploy the change.
