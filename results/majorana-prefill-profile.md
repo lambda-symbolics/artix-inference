@@ -499,3 +499,19 @@ After the two views, the executable operations were gate scale, gate sigmoid, up
 All four scale offsets were positive zero. Within the Vulkan graph, the gate view had two consumers. The up view and each arithmetic intermediate had one consumer. The trace establishes the pattern for a fixture. It does not establish that the allocator permits early writes to the final output.
 
 The short run retrieved the exact answer from 16,435 uncached tokens, generated 130 tokens and passed the ticket round trip. The lowest samples were 3,111.078 MiB of free VRAM and 13.375 GiB of MemAvailable. I verified the restored production worker after releasing the GPU lock. I did not fuse or time SiTU in isolation.
+
+## Fuse the SiTU operations
+
+I tested an [opt-in Vulkan fusion and fixture](https://github.com/lambda-symbolics/llama.cpp/commit/51e6041) on the RX 7800 XT. I compared the raw F32 bits at the final multiply and at a downstream scale for shapes `[137, 3, 5, 1]` and `[1152, 8, 1024, 1]`. Both shapes matched bit for bit. I included signed zeros, subnormals, large finite values, infinities and NaNs.
+
+I counted one fused dispatch for each of the two eligible shapes. I also tested an incorrect up-view offset and an intermediate with a consumer outside the fusion. Neither case dispatched the fusion, and all fallback outputs matched bit for bit.
+
+I timed the model-sized fixture after the correctness checks. Each arm is the median of 11 graph executions after three warmups. The graph includes a copy that produces the packed input and a scale that reads the final multiply.
+
+| Control A1 (ms) | Fused B1 (ms) | Fused B2 (ms) | Control A2 (ms) |
+| ---: | ---: | ---: | ---: |
+| 1.925966 | 0.795075 | 0.794003 | 2.726732 |
+
+The mean of the medians fell from 2.326 to 0.795 ms (65.85%). The two control medians differed by 0.801 ms. Both fused medians were below both control medians. These timings apply to the fixture, not to full-model prefill.
+
+The lowest samples were 3,466.102 MiB of free VRAM and 10.582 GiB of MemAvailable. I verified the production worker after releasing the GPU lock. I did not deploy the candidate.
