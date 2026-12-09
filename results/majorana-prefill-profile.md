@@ -807,3 +807,17 @@ The short replay passed the ticket round trip and retrieved the exact answer in 
 I started a fresh worker for every run and timed the four runs without tracing. All four processed 172,063 uncached tokens, generated 129 tokens, retrieved the exact answer and passed the ticket round trip. The fit estimate was 761 MiB of free VRAM in both arms.
 
 Mean engine prefill fell from 175.334 s to 172.501 s (1.62%). Mean HTTP time fell from 178.753 s to 175.926 s (1.58%). Both B runs were faster than both A runs. I verified the restored production worker after releasing the GPU lock. I did not deploy the candidate.
+
+## Compare compact masks at 1,024 and 1,152 queries
+
+I [raised the compact-mask limit to 1,152 queries](https://github.com/lambda-symbolics/llama.cpp/commit/df7dd3e) and tested both widths on the same RX 7800 XT build. Both widths used staged F16 K and V, Br64/Bc32 tiles and F32 accumulation. I used the compact mask at both widths to separate the width change from the dense fallback in the earlier short replay.
+
+The [fixture](https://github.com/lambda-symbolics/llama.cpp/commit/5371d71) passed the CPU reference at 1,024, 1,025 and 1,152 queries at 4,096 KV cells. The largest absolute error was 0.00021222234. The trace confirmed the compact path for the padded tile at 1,025 queries and fallback at 1,153 queries or an unaligned KV extent. At 172,288 KV cells, the 3,538,944 outputs at 1,152 queries matched the dense-mask output bit for bit.
+
+| KV cells | 1,024 queries (µs/query) | 1,152 queries (µs/query) | Change in time per query |
+| ---: | ---: | ---: | ---: |
+| 8,192 | 5.480253 | 5.254080 | -4.127% |
+| 65,536 | 32.244034 | 32.485266 | +0.748% |
+| 172,288 | 87.515394 | 89.033081 | +1.734% |
+
+I divided each median by the query count and averaged six medians per width across three ABBA blocks. Each median covers 11 untraced graph runs. Both runs at the wider width were faster per query than both controls in every block at 8,192 cells. At the deepest extent, the wider width missed the 5% threshold. The lowest samples were 2,004.914 MiB of free VRAM and 10.806 GiB of MemAvailable. I kept 1,024 for model replay and verified the production worker after releasing the GPU lock.
