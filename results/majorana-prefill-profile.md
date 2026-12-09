@@ -971,3 +971,11 @@ In the short trace, both arms processed 16,435 uncached tokens, generated 95 tok
 I started a fresh worker for every run and timed the four runs without tracing. All four processed 172,063 uncached tokens, generated 129 tokens and passed exact retrieval and the ticket round trip. The fit estimate was 761 MiB of free VRAM in both arms.
 
 Mean engine prefill fell from 172.435 s to 168.167 s (2.48%). Mean HTTP time fell from 175.861 s to 171.603 s (2.42%). The slower B run beat the faster A run by 4.059 s in engine time and 4.040 s in HTTP time. The candidate mean was 79.261 s above the separate Qwen result of 88.906 s at 172,016 uncached tokens. I verified the production worker after releasing the GPU lock. I did not deploy the candidate.
+
+## Trace the dense Q2_K projection
+
+I used the [dense pipeline trace](https://github.com/lambda-symbolics/llama.cpp/commit/b4930fa8aa28c6c7f677ee6975bc58453ea1d7e2) on top of combined routed reuse. The earlier full-window profile attributed 8.834 GPU s across 16,032 dispatches to the dense projection at M=3,072, N=1,024 and K=2,304. This trace checked the pipeline for that shape in a short replay at batch and microbatch 1,024.
+
+All 1,440 matching dispatches used `matmul_quant_f16_f16acc_aligned_2`. The weights were Q2_K. Vulkan converted the F32 activations to F16 before the matrix multiply. The pipeline used F16 accumulation in a 128 × 128 tile on the first cooperative matrix path (CM1), without split-K or Stream-K.
+
+The replay processed 16,435 uncached tokens, generated 95 tokens and passed exact retrieval and the ticket round trip. The fit estimate left 761 MiB of free VRAM. The lowest samples were 3,081.980 MiB of free VRAM and 13.220 GiB of MemAvailable. I verified the replay seals and the restored paired Qwen profile. This was a route check, not a timing comparison.
