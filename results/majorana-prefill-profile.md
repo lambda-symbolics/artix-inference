@@ -821,3 +821,16 @@ The [fixture](https://github.com/lambda-symbolics/llama.cpp/commit/5371d71) pass
 | 172,288 | 87.515394 | 89.033081 | +1.734% |
 
 I divided each median by the query count and averaged six medians per width across three ABBA blocks. Each median covers 11 untraced graph runs. Both runs at the wider width were faster per query than both controls in every block at 8,192 cells. At the deepest extent, the wider width missed the 5% threshold. The lowest samples were 2,004.914 MiB of free VRAM and 10.806 GiB of MemAvailable. I kept 1,024 for model replay and verified the production worker after releasing the GPU lock.
+
+## Use subgroup barriers for routed writeback
+
+I tested [subgroup-local writeback](https://github.com/lambda-symbolics/llama.cpp/commit/a19f48d) for the routed Q2_K CM1 pipeline on the RX 7800 XT. The candidate kept the 64×64 output tile and the reduction depth of 32. It used subgroup barriers instead of workgroup barriers around the shared-memory writeback.
+
+I compared the outputs bit for bit in five cases from the [synthetic fixture](https://github.com/lambda-symbolics/artix-inference/commit/7a84385). At width 1,024, the candidate ran on balanced, skewed and skipped routes. The skipped case used a different input seed and produced zero for every skipped route. The Q2_K case at width 256 and the Q4_0 case at width 1,024 used the original pipelines. All five comparisons matched. The largest relative RMS error against the sampled CPU reference was 0.0050656197 across the five cases.
+
+| Routing at width 1,024 | Control (ms) | Subgroup writeback (ms) | Time reduction |
+| --- | ---: | ---: | ---: |
+| Balanced | 4.678186 | 4.673515 | 0.100% |
+| Skewed | 4.587763 | 4.564945 | 0.497% |
+
+Each entry is the mean of six medians from three ABBA blocks. Each median covers 17 untraced graph runs. Neither layout met the 5% threshold or separated the candidate medians from the controls in every block. I skipped the model replay. The lowest samples were 3,177.941 MiB of free VRAM and 10.578 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
