@@ -1027,3 +1027,5 @@ I verified the two routes in separate traces. All 51,695,616 output bytes matche
 I averaged six medians per arm from three ABBA blocks. Each median covers 11 untraced graph runs after three warmups. Both candidate medians exceeded both controls in every block at all three depths. I kept direct loads and skipped the model replay.
 
 I recorded 462 resource samples. The minima were 2,361.555 MiB of free VRAM and 4.623 GiB of MemAvailable. I verified the idle production worker after releasing the GPU lock.
+
+In a separate diagnostic I measured 192 VGPRs and 108 SGPRs in both arms. Neither arm used scratch or spilled registers. The reported workgroup memory allocation was 9 KiB for direct loads and 18 KiB for shared keys. I excluded this diagnostic from the timing comparison.
