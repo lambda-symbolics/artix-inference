@@ -266,3 +266,18 @@ I tested [64 key columns with far-bin reuse](https://github.com/lambda-symbolics
 | 172,288 | 28.262 | 27.100 | 27.639 | 28.332 |
 
 Each entry is the median of seven attention graph executions at 256 queries after three warm-ups. At 172,288 cells the mean fell from 28.297 ms to 27.370 ms (3.28%). The controls differed by 1.178 ms at 8,192 cells. The lowest samples were 2,404.816 MiB of free VRAM and 10.593 GiB of MemAvailable. I verified the production worker after the fixture. The measurements cover the attention graph, not the full model.
+
+## Compare microbatch 512 and 1,024 at the full window
+
+I used Vulkan far-bin reuse from `69362f3` and the model graph from `705f261` in all four runs. I kept batch at 1,024 and used packed positions, direct F16 staging and 32 key columns. In a separate short run I verified 11 Vulkan splits that used packed positions and 64 staged calls that used far-bin reuse at 1,024 queries. The short run retrieved the exact answer after 16,435 uncached tokens and passed the ticket round trip. I disabled tracing for the timed runs.
+
+All four runs processed 172,063 uncached tokens, retrieved the exact answer and passed the ticket round trip. The generated count matched within each microbatch width. I report HTTP times as observed because the decode lengths differed between widths.
+
+| Run | Microbatch | Engine prefill (s) | HTTP (s) | Generated tokens | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 512 | 234.669 | 238.090 | 126 | 1,982.070 | 13.166 |
+| B1 | 1,024 | 220.755 | 224.439 | 136 | 1,965.812 | 12.954 |
+| B2 | 1,024 | 220.658 | 224.345 | 136 | 1,645.746 | 12.965 |
+| A2 | 512 | 235.835 | 239.248 | 126 | 1,958.070 | 13.146 |
+
+Mean engine prefill fell from 235.252 s to 220.706 s (6.18%). The planning estimate at 1,024 was 761 MiB of free VRAM. The lowest measured sample was 1,645.746 MiB. I verified the restored production worker after the trial. I did not deploy microbatch 1,024.
