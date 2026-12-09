@@ -346,3 +346,20 @@ Each cell contains the mean of two medians in milliseconds. Each median covers 1
 | 1,024 | Skewed | 4.526 | 18.450 |
 
 I found a maximum relative RMS error of 0.003928 against the CPU reference for the candidate and 0.005106 for the control. At 1,024 tokens, integer dot took 3.40 times as long for balanced routing and 4.08 times as long for skewed routing. The 256-token Q2_K check and the Q4_0 check used their usual pipelines with the flag enabled. I skipped full-model timing for this candidate and verified the production worker after the fixture.
+
+## Compare cooperative INT8 matrices and F16 accumulation for routed Q2_K
+
+I tested [native 16-by-16-by-16 cooperative INT8 matrices](https://github.com/lambda-symbolics/llama.cpp/commit/76eb924) against the F16 control on the RX 7800 XT. I used the same build and the same routed fixture as in the subgroup integer-dot comparison. I verified the cooperative pipeline at widths 512, 768 and 1,024. The 256-token Q2_K check and the Q4_0 check used their usual pipelines with the flag enabled.
+
+Each cell contains the mean of two medians in milliseconds. Each median covers 17 graph executions after three warmups. I ran the control, the candidate twice, then the control again for each width and routing layout.
+
+| Tokens | Routing | Control (ms) | Cooperative INT8 (ms) | Time increase |
+| ---: | --- | ---: | ---: | ---: |
+| 512 | Balanced | 3.040 | 3.055 | 0.50% |
+| 512 | Skewed | 3.136 | 3.159 | 0.73% |
+| 768 | Balanced | 3.905 | 4.024 | 3.05% |
+| 768 | Skewed | 3.955 | 4.074 | 3.02% |
+| 1,024 | Balanced | 4.619 | 4.912 | 6.34% |
+| 1,024 | Skewed | 4.509 | 4.614 | 2.33% |
+
+I found a maximum relative RMS error of 0.003928 against the CPU reference for the candidate and 0.005106 for the control. At width 1,024, both cooperative INT8 runs took longer than either control in both routing layouts. I skipped full-model timing for this candidate. The lowest samples were 3,170.023 MiB of free VRAM and 10.875 GiB of MemAvailable. I verified the production worker before and after the fixture.
