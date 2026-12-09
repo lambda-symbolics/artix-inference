@@ -447,3 +447,21 @@ Each entry is the median of 17 graph executions after three warmups. I ran the c
 I compared every output bit in both routing layouts. The tiles produced identical outputs. The largest relative RMS error against the sampled CPU reference at 1,024 tokens was 0.005015. Q2_K at 256 tokens and Q4_0 at 1,024 tokens used the same fallback pipelines and produced identical outputs with the flag on and off.
 
 I kept the 64×64 tile at 1,024 tokens and skipped a full-model comparison. The lowest samples were 3,178.043 MiB of free VRAM and 10.665 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Profile the compact mask at the full window
+
+I profiled one compact run on the [qualified build](https://github.com/lambda-symbolics/llama.cpp/commit/4377602) at batch and microbatch 1,024. The run retrieved the exact answer from 172,063 uncached tokens, generated 136 tokens and passed the ticket round trip. Engine prefill took 208.614 s with Vulkan timestamps enabled. Use the uninstrumented comparison above for elapsed time.
+
+| First operation in the timed group | Sum of GPU timestamps (s) | Groups |
+| --- | ---: | ---: |
+| Flash attention | 68.978 | 19,776 |
+| Routed matrix multiplication | 48.612 | 28,272 |
+| Dense matrix multiplication | 31.674 | 324,809 |
+| Other | 60.114 | 1,079,149 |
+| Total | 209.377 | 1,452,006 |
+
+I summed 13 complete timing blocks. The sums include the ticket round trip and decode, and some groups include fused operations. They do not measure isolated prefill time or the time that an optimization would save.
+
+Of the attention groups, multiquery attention at KV extents of at least 8,192 took 61.326 GPU s. The subset at 131,072 or greater took 26.654 GPU s. At width 1,024, the routed Q2_K gate/up projection took 34.825 GPU s and the Q4_0 down projection took 12.791 GPU s. The largest other signatures included `MUL` (8.517 GPU s), `SUB` (5.191 GPU s) and `SCALE + SIGMOID + SCALE` (3.188 GPU s). The profiler grouped these by operation sequence, not by model tensor name, so these sums do not isolate SiTU.
+
+Both fit checks passed. The lowest samples were 2,106.930 MiB of free VRAM and 13.304 GiB of MemAvailable. I verified the restored production worker after releasing the GPU lock.
