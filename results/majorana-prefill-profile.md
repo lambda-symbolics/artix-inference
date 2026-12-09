@@ -329,3 +329,20 @@ All four full-window runs processed 172,063 uncached tokens, retrieved the exact
 | A2 | 32 | 220.776 | 224.462 | 136 | 1,925.332 | 12.972 |
 
 Mean engine prefill rose from 220.385 s to 235.020 s (6.64%). The full-model result reversed the small gain in the 256-query fixture. I kept 32 columns and verified the restored production worker after the trial.
+
+## Compare subgroup integer dot and F16 accumulation for routed Q2_K
+
+I tested [the opt-in Q2_K pipeline](https://github.com/lambda-symbolics/llama.cpp/commit/6f6d82e) on the RX 7800 XT with the [routed fixture](../bench/routed-f16-check.cpp). Both arms used the same build. The fixture used 128 experts, eight routes per token and matrices of 2,304 by 2,304 elements. The control used F32 activations and F16 accumulation. The candidate quantized activations to Q8_1 and used the existing integer-dot shader. I checked the pipeline separately from timing.
+
+Each cell contains the mean of two medians in milliseconds. Each median covers 17 graph executions after three warmups. I ran the control, the candidate twice, then the control again for each width and routing layout.
+
+| Tokens | Routing | Control (ms) | Integer dot (ms) |
+| ---: | --- | ---: | ---: |
+| 512 | Balanced | 3.055 | 15.477 |
+| 512 | Skewed | 3.145 | 16.424 |
+| 768 | Balanced | 3.893 | 15.549 |
+| 768 | Skewed | 3.946 | 17.609 |
+| 1,024 | Balanced | 4.601 | 15.642 |
+| 1,024 | Skewed | 4.526 | 18.450 |
+
+I found a maximum relative RMS error of 0.003928 against the CPU reference for the candidate and 0.005106 for the control. At 1,024 tokens, integer dot took 3.40 times as long for balanced routing and 4.08 times as long for skewed routing. The 256-token Q2_K check and the Q4_0 check used their usual pipelines with the flag enabled. I skipped full-model timing for this candidate and verified the production worker after the fixture.
