@@ -1,6 +1,6 @@
 # Qwen tuning trials
 
-This page records earlier Qwen trials. See the [compact prefill rollout](results/compact-prefill-live.md) for the deployed timings and [Setup](SETUP.md#add-majorana-and-deploy-compact-prefill) for the active profile.
+This page records earlier Qwen trials. See the [paired row reuse rollout](results/qwen-paired-attention.md#deploy-paired-row-reuse) for the deployed timings and [Setup](SETUP.md#deploy-paired-row-reuse) for the active profile.
 
 ## Router and storage
 

@@ -1,6 +1,6 @@
 # Measurements on the RX 7800 XT
 
-Start with the [compact prefill rollout](results/compact-prefill-live.md) for the live timings. The measurements below cover earlier profiles.
+Start with the [paired row reuse rollout](results/qwen-paired-attention.md#deploy-paired-row-reuse) for the live timings. The measurements below cover earlier profiles.
 
 ## Cold prefill and the cost of switching chats
 

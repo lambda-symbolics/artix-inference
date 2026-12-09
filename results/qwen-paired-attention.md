@@ -88,4 +88,19 @@ I used the same private Vulkan library in all four untraced runs. I kept pairing
 | B2 | On | 88.984 | 89.251 | 1,623.129 | 4.728 |
 | A2 | Off | 90.344 | 90.594 | 1,528.957 | 4.700 |
 
-Mean engine prefill fell from 90.308 s to 88.906 s (1.55%). Mean HTTP time fell from 90.564 s to 89.167 s (1.54%). Both candidate runs took less than 90 s by either measure. The exact retrievals, count and ticket passed in all runs. Each return processed 23 new tokens. I independently verified the restored production service with Majorana loaded. I did not deploy the reuse variant.
+Mean engine prefill fell from 90.308 s to 88.906 s (1.55%). Mean HTTP time fell from 90.564 s to 89.167 s (1.54%). Both candidate runs took less than 90 s by either measure. The exact retrievals, count and ticket passed in all runs. Each return processed 23 new tokens. After the trial, I restored and verified the production service with Majorana loaded.
+
+## Deploy paired row reuse
+
+I installed Vulkan `cf13b52` over the `b81a7a0` engine libraries and kept server cache `692c855`. I enabled `GGML_VK_TRY_PAIRED_QSA=1` and `GGML_VK_TRY_QSA_REUSE_PAIRED_ROWS=1`. The model preset was unchanged.
+
+| Qwen request | New prompt tokens | Engine prefill (s) | HTTP (s) |
+| --- | ---: | ---: | ---: |
+| A1 | 172,016 | 88.832 | 89.096 |
+| B1 | 78,176 | 37.575 | 39.501 |
+| A2 | 23 | 0.298 | 2.086 |
+| B2 | 23 | 0.272 | 2.265 |
+
+A1 had no cached tokens. I verified the exact answers from all four requests, the count and the ticket round trip. Inkling and Majorana each passed a cold retrieval near 32k tokens and the ticket round trip. The lowest samples were 963.141 MiB of free VRAM and 4.658 GiB of MemAvailable. After the deployment, I verified the WireGuard listener, the worker settings and the mapped libraries again. Qwen was the only loaded alias and was idle.
+
+This was one rollout replay. Use the matched trial above to estimate the effect of row reuse. To restore the compact `b81a7a0` profile, follow the [rollback instructions](../SETUP.md#deploy-paired-row-reuse).

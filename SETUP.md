@@ -1,6 +1,6 @@
 # Set up the inference host
 
-The tested host has an RX 7800 XT (gfx1101, 16 GiB VRAM), a Ryzen 5 5500GT, 16 GiB system RAM and a local SSD. The server executable is from [llama.cpp at 1579b02](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The deployed engine libraries are from [b81a7a0](https://github.com/lambda-symbolics/llama.cpp/commit/b81a7a0). The deployed server implementation is from [692c855](https://github.com/lambda-symbolics/llama.cpp/tree/692c855ab47b1e690d7756c7d0ab4cd65dd32cc8).
+The tested host has an RX 7800 XT (gfx1101, 16 GiB VRAM), a Ryzen 5 5500GT, 16 GiB system RAM and a local SSD. The server executable is from [llama.cpp at 1579b02](https://github.com/ggml-org/llama.cpp/tree/1579b02545274244eb159d204218d8dfab37baf0). The deployed engine libraries are from [b81a7a0](https://github.com/lambda-symbolics/llama.cpp/commit/b81a7a0), except for the Vulkan library from [cf13b52](https://github.com/lambda-symbolics/llama.cpp/commit/cf13b52). The deployed server implementation is from [692c855](https://github.com/lambda-symbolics/llama.cpp/tree/692c855ab47b1e690d7756c7d0ab4cd65dd32cc8).
 
 The tested package versions are in [artix-packages.txt](configs/artix-packages.txt). This guide starts from Artix with s6 installed. Install `wireguard-tools` and `wireguard-s6`. Provision your tunnel with your own keys and peers. The packaged `wireguard` service reads `WG_INTERFACE` from `/etc/s6/config/wireguard.conf` and defaults to `wg0`. Its `wg-quick` configuration belongs in `/etc/wireguard/` on the host.
 
@@ -120,7 +120,20 @@ Reserve the service for both deployments. Run the scripts as root on the inferen
 
 Each alias uses six threads and one 176,128-token slot. The [host prompt cache](PREFIX-CACHE.md) has a 12 GiB ceiling and a 4 GiB available-RAM target. Compact decode and MTP are off.
 
-To restore `cda4d15` and keep all three aliases, reserve the service and run `sh deploy-compact.sh rollback` with the same `LLAMA_URL`. The restart clears the prompt cache.
+If the compact profile is active, run `sh deploy-compact.sh rollback` to restore `cda4d15` and keep all three aliases.
+
+## Deploy paired row reuse
+
+Start from the compact `b81a7a0` profile. Set `LLAMA_URL` to the WireGuard origin. As root, use the qualified `cf13b52` Vulkan library and the same Qwen replay fixtures as above:
+
+```sh
+sh deploy-qwen-reuse.sh preflight /absolute/path/to/libggml-vulkan.so.1 /absolute/path/to/A.json /absolute/path/to/B.json
+sh deploy-qwen-reuse.sh deploy /absolute/path/to/libggml-vulkan.so.1 /absolute/path/to/A.json /absolute/path/to/B.json
+```
+
+Preflight stages the library and checks linkage without restarting the service. Reserve the service before running `deploy`. The script restarts the server and checks all three aliases. It requires the full Qwen replay to pass and cold engine prefill to take less than 90 s. See the [live measurements](results/qwen-paired-attention.md#deploy-paired-row-reuse).
+
+Use `sh deploy-qwen-reuse.sh verify` to check the active profile without a restart. To restore the compact `b81a7a0` profile, reserve the service and run `sh deploy-qwen-reuse.sh rollback` with the same `LLAMA_URL`. The restart clears the prompt cache.
 
 ## Connect from Autolith
 

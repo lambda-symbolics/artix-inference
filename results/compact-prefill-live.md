@@ -13,4 +13,4 @@ I verified the exact retrievals, count and ticket round trip. Inkling and Majora
 
 Across the rollout I sampled at least 962.516 MiB of free VRAM and 4.762 GiB of MemAvailable. The earlier [same-build comparison](qwen-gsq-prefill.md) measured 608 MiB more free VRAM with compact prefill at 896. The rollout included model switches and is a separate measurement. The timings do not establish a speed gain.
 
-Use `deploy-compact.sh rollback` with `LLAMA_URL` set to the WireGuard origin to restore `cda4d15` and keep all three aliases.
+The [paired row reuse rollout](qwen-paired-attention.md#deploy-paired-row-reuse) followed this one. If the compact profile is active, use `deploy-compact.sh rollback` with `LLAMA_URL` set to the WireGuard origin to restore `cda4d15` and keep all three aliases.
