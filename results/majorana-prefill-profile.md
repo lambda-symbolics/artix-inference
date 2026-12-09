@@ -378,3 +378,9 @@ I compared [precomputed key tile maxima](https://github.com/lambda-symbolics/lla
 At 172,288 KV rows, the mean fell from 92.040 to 88.447 ms (3.90%). Both candidate runs took less time than either control at depths of 65,536 and above. At 8,192 rows, both candidates fell within the control spread.
 
 I checked eight cases on the CPU and eight on Vulkan in each arm. The dense and packed outputs matched bit for bit within each case. The largest absolute error against the CPU reference was 0.00031209. I verified the key maxima route at 1,024 queries. The lowest samples were 2,062.543 MiB of free VRAM and 10.536 GiB of MemAvailable. I verified production independently after the fixture released the GPU lock.
+
+## Check a compact representation of the causal mask
+
+I tested [a row threshold for each KV cell](https://github.com/lambda-symbolics/llama.cpp/commit/de09320). The threshold is the first query row that can attend to the cell. The query count marks cells that all queries must mask. The representation requires one sequence and queries in causal order.
+
+The host test compared the masked entries against the dense predicate. It covered holes, cells outside the sequence, repeated positions, 2D ordering and padding. I also checked that out-of-order queries were rejected. The release build, the AddressSanitizer and UndefinedBehaviorSanitizer build, and the registered CTest test passed. The test did not change the model graph or measure prefill.
