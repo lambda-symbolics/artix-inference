@@ -208,6 +208,21 @@ I ran the four combinations in one order and then in reverse order. Each entry i
 
 At 172,288 cells, far-bin reuse reduced the time with shared loads by 1.02%. With far-bin reuse enabled, shared loads took 2.61% longer than direct loads. The two direct runs without far-bin reuse differed by 1.126 ms at 8,192 cells. The lowest samples were 2,395.598 MiB of free VRAM and 10.711 GiB of MemAvailable. I verified the production worker after the fixture. I kept direct loads for the full-window profile.
 
+## Widen the staged key tile
+
+I tested [64 key columns per tile](https://github.com/lambda-symbolics/llama.cpp/commit/ead7df7) against 32 on the RX 7800 XT. I used direct staged loads and F32 accumulation in both arms. I disabled far-bin reuse to isolate the tile change.
+
+The packed and dense bias outputs matched bit for bit within each arm in seven cases. The maximum absolute difference from the CPU was 0.000312. At 8,192 cells I verified that the candidate used 64 columns. At 8,224 cells I verified that it fell back to 32 columns because the cache extent was not divisible by 64.
+
+| KV cells | 32 columns A1 (ms) | 64 columns B1 (ms) | 64 columns B2 (ms) | 32 columns A2 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 8,192 | 1.531 | 2.603 | 2.598 | 2.783 |
+| 65,536 | 13.341 | 12.287 | 12.116 | 13.149 |
+| 131,072 | 25.557 | 23.206 | 23.276 | 25.317 |
+| 172,288 | 31.496 | 29.049 | 29.192 | 31.819 |
+
+Each entry is the median of seven attention graph executions at 256 queries after three warm-ups. The timings include F16 conversion and exclude input upload. At 172,288 cells the mean fell from 31.658 ms to 29.121 ms (8.01%). The controls differed by 1.252 ms at 8,192 cells. The lowest samples were 2,405.027 MiB of free VRAM and 12.502 GiB of MemAvailable. I verified the production worker after the fixture. The comparison does not establish a speedup over 32 columns with far-bin reuse enabled.
+
 ## Profile packed positions, staging and far-bin reuse together
 
 I profiled the faster full-window configuration at batch 512 and microbatch 256. The instrumented run retrieved the exact answer after 172,063 uncached tokens and passed the ticket round trip. Engine prefill took 295.059 s and the HTTP request took 300.027 s. I used those times to check the run, not to compare uninstrumented latency. The lowest samples were 2,114.605 MiB of free VRAM and 13.246 GiB of MemAvailable. I verified the restored production worker after profiling.
