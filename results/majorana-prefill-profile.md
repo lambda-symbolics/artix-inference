@@ -253,3 +253,16 @@ All four runs processed 172,063 uncached tokens, retrieved the exact answer and 
 | A2 | 256 | 268.888 | 272.598 | 138 | 2,182.734 | 13.242 |
 
 Mean engine prefill fell from 268.681 s to 235.954 s (12.18%). Mean HTTP time was 272.391 s at 256 and 239.402 s at 512. I verified the restored production worker after the trial. I did not deploy microbatch 512.
+
+## Compare 32 and 64 key columns with far-bin reuse
+
+I tested [64 key columns with far-bin reuse](https://github.com/lambda-symbolics/llama.cpp/commit/945b4dc) on the RX 7800 XT. I used the same build, direct staged loads, F32 accumulation and far-bin reuse in both arms. The packed and dense bias outputs matched bit for bit within each arm across seven cases. The maximum absolute difference from the CPU was 0.000312. I verified the packed far-bin path at 8,192 cells and the fallback to 32 columns at 8,224 cells.
+
+| KV cells | 32 columns A1 (ms) | 64 columns B1 (ms) | 64 columns B2 (ms) | 32 columns A2 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 8,192 | 1.459 | 2.498 | 2.514 | 2.637 |
+| 65,536 | 12.041 | 11.559 | 11.608 | 12.126 |
+| 131,072 | 21.962 | 21.979 | 22.020 | 21.945 |
+| 172,288 | 28.262 | 27.100 | 27.639 | 28.332 |
+
+Each entry is the median of seven attention graph executions at 256 queries after three warm-ups. At 172,288 cells the mean fell from 28.297 ms to 27.370 ms (3.28%). The controls differed by 1.178 ms at 8,192 cells. The lowest samples were 2,404.816 MiB of free VRAM and 10.593 GiB of MemAvailable. I verified the production worker after the fixture. The measurements cover the attention graph, not the full model.
