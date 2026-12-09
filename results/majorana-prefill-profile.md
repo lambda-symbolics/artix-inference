@@ -734,3 +734,18 @@ I compared 12,923,904 F32 outputs per arm. All five compact cases and the dense 
 | 172,288 | 89.902291 | 94.711567 | 5.349% |
 
 Each entry is the mean of six medians from three ABBA blocks. Each median covers 11 untraced graph executions after three warmups. At all three extents, both packed medians were slower than both controls in every block. I kept the original layout and skipped the model replay. The lowest samples were 2,142.473 MiB of free VRAM and 10.410 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Reuse activation fragments in routed Q2_K
+
+I tested [activation fragment reuse](https://github.com/lambda-symbolics/llama.cpp/commit/7ffecf1) on the RX 7800 XT at width 1,024. The candidate loaded each active activation fragment once per inner K step and used it for all weight row fragments. Both arms used the same 64 by 64 tile, K block size of 32 and F16 accumulation.
+
+| Routing | Control (ms) | Reuse (ms) | Time reduction |
+| --- | ---: | ---: | ---: |
+| Balanced | 4.678471 | 4.578219 | 2.143% |
+| Skewed | 4.587059 | 4.390572 | 4.284% |
+
+Each entry is the mean of six medians from three ABBA blocks. Each median covers 17 untraced graph executions after three warmups. Both candidate medians were faster than both control medians in every block.
+
+I verified that both routing layouts used the candidate pipeline and that all 18,874,368 F32 outputs per layout matched bit for bit. The largest relative RMS error against the sampled CPU reference at width 1,024 was 0.0050147914 for Q2_K. Q2_K at width 256 and Q4_0 at width 1,024 used the original pipelines and matched bit for bit.
+
+Neither layout reached the 5% threshold, so I skipped the model replay. The lowest samples were 3,178.043 MiB of free VRAM and 10.365 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
