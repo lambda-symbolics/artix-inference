@@ -521,3 +521,18 @@ The lowest samples were 3,466.102 MiB of free VRAM and 10.582 GiB of MemAvailabl
 I ran two instrumented Majorana requests at batch and microbatch 1,024. Both used the same Vulkan library and compact causal masks. I enabled the fusion only in the second run. I counted no SiTU dispatches in the first run and 12,192 in the second, across 16 complete profiler blocks per run. These counts include the ticket and decode. I used the profiler to check dispatch, not to compare latency.
 
 Both runs retrieved the exact answer from 16,435 uncached tokens, generated 130 tokens and passed the ticket round trip. The fit estimate was 761 MiB of free VRAM in both arms. The lowest samples were 3,110.984 MiB of free VRAM and 13.340 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+### Time SiTU fusion at the full window
+
+I ran fusion off, on, on, then off on the RX 7800 XT. I used the same [Vulkan build](https://github.com/lambda-symbolics/llama.cpp/commit/51e6041) in all four runs and changed only `GGML_VK_TRY_MAJORANA_SITU`. I kept compact causal masks, packed positions, direct staging, 32 key columns and far relative bias enabled at batch and microbatch 1,024. I disabled profiling and tracing.
+
+| Run | Engine prefill (s) | HTTP request (s) | Generated tokens | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Off A1 | 199.245057 | 202.881043 | 136 | 2,035.090 | 13.286 |
+| On B1 | 189.335895 | 192.931386 | 136 | 2,155.090 | 13.291 |
+| On B2 | 189.463002 | 193.076402 | 136 | 2,179.090 | 13.294 |
+| Off A2 | 199.745253 | 203.414320 | 136 | 2,503.000 | 13.319 |
+
+All four runs retrieved the exact answer from 172,063 uncached tokens and passed the ticket round trip. Mean engine prefill fell from 199.495 to 189.399 s (5.06%). Both fused runs took less time than either control. The control times differed by 0.500 s. Mean HTTP request time fell from 203.148 to 193.004 s (4.99%) at the same generated length.
+
+Both fit estimates left 761 MiB of free VRAM. All resource samples were above the floors. I verified the restored production worker after releasing the GPU lock. I did not deploy the candidate. The qualified Qwen run took 88.906 s for 172,016 uncached tokens, 100.493 s less than the fused Majorana mean.
