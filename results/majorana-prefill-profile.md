@@ -192,3 +192,18 @@ All four runs retrieved the exact answer after 172,063 uncached tokens. All four
 | A2 | 277.207 | 280.914 | 39.928 | 2,110.734 | 13.239 |
 
 Mean engine prefill fell from 276.877 s to 268.969 s (2.86%). Mean HTTP time fell from 280.583 s to 272.680 s (2.82%). I verified the restored production worker after the trial. I did not deploy the change.
+
+## Compare far-bin reuse with direct and shared loads
+
+I used [one Vulkan build](https://github.com/lambda-symbolics/llama.cpp/commit/e8ceaa0) to test all four combinations of far-bin reuse and staged key and value loads. I compared packed and dense bias outputs bit for bit in five cases per combination. The largest absolute difference from the CPU was 0.000348. The trace confirmed both load modes and the far-bin setting at 2,048 and 4,096 KV cells.
+
+I ran the four combinations in one order and then in reverse order. Each entry is the mean of two medians in milliseconds. Each median covers seven graph executions at 256 queries after three warm-ups. The timings include F16 conversion and exclude input upload.
+
+| KV cells | Direct | Shared | Shared + far-bin reuse | Direct + far-bin reuse |
+| --- | ---: | ---: | ---: | ---: |
+| 8,192 | 2.174 | 2.717 | 2.624 | 2.595 |
+| 65,536 | 13.105 | 12.506 | 12.435 | 12.242 |
+| 131,072 | 25.395 | 22.765 | 22.546 | 22.044 |
+| 172,288 | 32.412 | 29.232 | 28.933 | 28.198 |
+
+At 172,288 cells, far-bin reuse reduced the time with shared loads by 1.02%. With far-bin reuse enabled, shared loads took 2.61% longer than direct loads. The two direct runs without far-bin reuse differed by 1.126 ms at 8,192 cells. The lowest samples were 2,395.598 MiB of free VRAM and 10.711 GiB of MemAvailable. I verified the production worker after the fixture. I kept direct loads for the full-window profile.
