@@ -790,3 +790,20 @@ All 12,923,904 outputs per arm matched bit for bit across five compact cases and
 | 172,288 | 92.239750 | 87.526549 | 5.110% |
 
 Each entry is the mean of six medians from three ABBA blocks. Each median covers 11 untraced graph executions after three warmups. At all three extents, both candidate medians were faster than both controls in every block. The deepest case passed the 5% fixture threshold. The lowest samples were 2,142.484 MiB of free VRAM and 10.423 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+### Short replay and full-window comparison
+
+I used the same five private libraries for the short and full replays. Both arms used a 176,128-token slot, batch and microbatch 1,024, and the qualified compact attention, SiLU, depth mix and bias subtraction paths. I enabled `GGML_VK_TRY_MAJORANA_FAR_EPILOGUE` in B.
+
+The short replay passed the ticket round trip and retrieved the exact answer in both arms. Both processed 16,435 uncached tokens and generated 95 tokens. I counted 72 compact dispatches per arm, of which 64 had 1,024 queries. The dispatch sequence matched after I excluded the far epilogue flag, which was 0 in A and 1 in B. Engine prefill took 12.439 s in A and 12.375 s in B. I used the short replay to verify routing and correctness.
+
+| Run | Engine prefill (s) | HTTP request (s) | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | ---: | ---: | ---: | ---: |
+| A1 | 175.228949 | 178.648418 | 2,004.988 | 13.273 |
+| B1 | 172.481307 | 175.916966 | 1,828.988 | 13.291 |
+| B2 | 172.521268 | 175.934745 | 1,956.988 | 13.257 |
+| A2 | 175.439049 | 178.857608 | 1,828.988 | 13.255 |
+
+I started a fresh worker for every run and timed the four runs without tracing. All four processed 172,063 uncached tokens, generated 129 tokens, retrieved the exact answer and passed the ticket round trip. The fit estimate was 761 MiB of free VRAM in both arms.
+
+Mean engine prefill fell from 175.334 s to 172.501 s (1.62%). Mean HTTP time fell from 178.753 s to 175.926 s (1.58%). Both B runs were faster than both A runs. I verified the restored production worker after releasing the GPU lock. I did not deploy the candidate.
