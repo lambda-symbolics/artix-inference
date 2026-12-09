@@ -515,3 +515,9 @@ I timed the model-sized fixture after the correctness checks. Each arm is the me
 The mean of the medians fell from 2.326 to 0.795 ms (65.85%). The two control medians differed by 0.801 ms. Both fused medians were below both control medians. These timings apply to the fixture, not to full-model prefill.
 
 The lowest samples were 3,466.102 MiB of free VRAM and 10.582 GiB of MemAvailable. I verified the production worker after releasing the GPU lock. I did not deploy the candidate.
+
+### Check SiTU dispatch on Majorana
+
+I ran two instrumented Majorana requests at batch and microbatch 1,024. Both used the same Vulkan library and compact causal masks. I enabled the fusion only in the second run. I counted no SiTU dispatches in the first run and 12,192 in the second, across 16 complete profiler blocks per run. These counts include the ticket and decode. I used the profiler to check dispatch, not to compare latency.
+
+Both runs retrieved the exact answer from 16,435 uncached tokens, generated 130 tokens and passed the ticket round trip. The fit estimate was 761 MiB of free VRAM in both arms. The lowest samples were 3,110.984 MiB of free VRAM and 13.340 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
