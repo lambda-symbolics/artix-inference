@@ -979,3 +979,19 @@ I used the [dense pipeline trace](https://github.com/lambda-symbolics/llama.cpp/
 All 1,440 matching dispatches used `matmul_quant_f16_f16acc_aligned_2`. The weights were Q2_K. Vulkan converted the F32 activations to F16 before the matrix multiply. The pipeline used F16 accumulation in a 128 × 128 tile on the first cooperative matrix path (CM1), without split-K or Stream-K.
 
 The replay processed 16,435 uncached tokens, generated 95 tokens and passed exact retrieval and the ticket round trip. The fit estimate left 761 MiB of free VRAM. The lowest samples were 3,081.980 MiB of free VRAM and 13.220 GiB of MemAvailable. I verified the replay seals and the restored paired Qwen profile. This was a route check, not a timing comparison.
+
+## Test packed weight reuse in the dense Q2_K projection
+
+I tested [packed weight reuse](https://github.com/lambda-symbolics/llama.cpp/commit/ee3e31c7b4bd6726e26eb82d67465266466a1004) on the RX 7800 XT at M=3,072, N=1,024 and K=2,304. I built the library with GCC 15.2.1 and glslc 2026.1. Both arms used the same library and [synthetic fixture](../bench/dense-activation-route.cpp). I set `GGML_VK_TRY_MAJORANA_DENSE_Q2_K_REUSE=1` only in B. I used `majorana-q2-k default <snapshot>` to check the route and output, then `majorana-q2-k time-default` to measure the graph without tracing.
+
+The traces confirmed that A used `matmul_quant_f16_f16acc_aligned_2` and B used `matmul_quant_f16_f16acc_majorana_dense_reuse_aligned_0`. Both converted F32 activations to F16 and used F16 accumulation in a 128 × 128 CM1 tile without split-K or Stream-K. All 3,145,728 output floats matched bit for bit. Against 928 CPU-sampled double-precision dot products in each arm, the maximum absolute error was 0.009004895 and the relative RMS error was 0.004715962.
+
+| Block | A1 (ms) | B1 (ms) | B2 (ms) | A2 (ms) |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 0.5778 | 0.9773 | 0.9771 | 1.0199 |
+| 2 | 1.0205 | 0.9771 | 0.9741 | 1.0227 |
+| 3 | 1.0214 | 0.9766 | 0.9744 | 1.0287 |
+
+I used a fresh process for each leg. Each median covers 20 graph executions after four warmups and includes activation conversion. The first control was much faster than the other controls. I kept it in the comparison. The mean of the six medians rose from 0.9485 to 0.9761 ms. The candidate was faster in blocks 2 and 3, but neither block reached a 5% reduction. I did not run a model replay or deploy dense reuse.
+
+The 63 resource samples recorded at least 3,399.652 MiB of free VRAM and 6.645 GiB of MemAvailable. I left the idle Majorana production worker loaded and verified the paired profile after releasing the GPU lock.
