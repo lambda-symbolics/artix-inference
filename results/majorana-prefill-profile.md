@@ -298,3 +298,19 @@ I ran widths 512, 768 and 1,024 in that order and then in reverse. Each table en
 | Q4_0 skewed | 1.965 | 2.368 | 2.644 |
 
 From 512 to 1,024 tokens, time per token fell by 23.60% to 27.79% for Q2_K and by 29.94% to 32.74% for Q4_0. In all four cases, 768 tokens fell between 512 and 1,024 in time per token. These are isolated projection times. The lowest samples were 3,172.547 MiB of free VRAM and 13.410 GiB of MemAvailable. I verified the production worker before and after the fixture.
+
+## Profile the full window at microbatch 1,024
+
+I profiled the 1,024/1,024 configuration from the full-window comparison. The run processed 172,063 uncached tokens, retrieved the exact answer, generated 136 tokens and passed the ticket round trip. Engine prefill took 225.307 s with instrumentation enabled. I used the uninstrumented comparison above for latency. The lowest samples were 1,573.754 MiB of free VRAM and 12.989 GiB of MemAvailable. I verified the restored production worker after profiling.
+
+I attributed the GPU timestamps in 13 complete blocks to the first operation of each timed group. The sums include ticket and retrieval decode. They do not measure elapsed time or CPU work.
+
+| First operation | GPU s | Groups |
+| --- | ---: | ---: |
+| Attention | 70.570 | 19,776 |
+| Routed projection | 49.682 | 28,272 |
+| Dense projection | 32.095 | 324,787 |
+| Other | 60.847 | 1,079,168 |
+| Total | 213.195 | 1,452,003 |
+
+Deep multiquery attention accounted for 69.071 GPU s. Deep calls with at least 131,072 KV cells accounted for 27.287 GPU s. The Q2_K routed projections accounted for 36.428 GPU s and the Q4_0 routed projections for 13.254 GPU s. In the other category, groups that began with `MUL` accounted for 13.725 GPU s and groups that began with `SCALE` for 8.388 GPU s. These times can include later operations fused into the same group.
