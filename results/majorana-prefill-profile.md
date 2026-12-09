@@ -706,3 +706,17 @@ I [extended the lifetime of the packed input](https://github.com/lambda-symbolic
 | 3 | 2.638860 | 2.522859 | 2.513962 | 2.652806 |
 
 Each entry is the median of 17 graph executions after three warmups. Both candidate medians were faster than both controls in every block. The mean fell from 2.640255 to 2.516446 ms, a reduction of 4.689%. I skipped the model replay because the reduction fell short of 5%. The lowest samples were 3,073.418 MiB of free VRAM and 10.511 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Rescale the attention accumulators in registers
+
+I [loaded the row scales into one cooperative matrix fragment](https://github.com/lambda-symbolics/llama.cpp/commit/24ced2c) and reused that fragment to rescale all eight output fragments. The control wrote each output fragment to shared memory to multiply it by the same row scales. Both arms used F32 accumulation and tiles of 64 query rows by 32 key columns.
+
+I compared 12,923,904 F32 outputs per arm and found no bit differences across five compact cases and the dense fallback. The 1,600-cell case used two KV splits and forced repeated changes to the running maximum. The highest absolute error against the CPU reference was 0.000205324 across four cases per arm.
+
+| KV cells at 1,024 queries | Control (ms) | Candidate (ms) | Reduction | Both candidate medians faster in every block |
+| ---: | ---: | ---: | ---: | --- |
+| 8,192 | 5.656160 | 5.602924 | 0.941% | No |
+| 65,536 | 33.159185 | 32.398180 | 2.295% | Yes |
+| 172,288 | 89.864067 | 88.447355 | 1.577% | Yes |
+
+Each entry is the mean of six medians from three ABBA blocks. Each median covers 11 untraced graph executions after three warmups. I skipped the model replay because the deepest case fell short of 5%. The lowest samples were 2,398.484 MiB of free VRAM and 10.254 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
