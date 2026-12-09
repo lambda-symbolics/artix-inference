@@ -667,3 +667,17 @@ I used the same `6d209cd` build as in the short test. I kept batch and microbatc
 All four runs processed 172,063 uncached tokens and retrieved the exact answer. Each run generated 129 tokens and passed the ticket round trip. The fit estimate left 761 MiB of free VRAM in both configurations.
 
 Mean engine prefill fell from 178.823 to 174.485 s (2.43%). Mean HTTP time fell from 182.263 to 177.921 s. Both fused runs were faster than both controls. I verified the restored production worker after releasing the GPU lock.
+
+## Summarize key maxima with compact causal masks
+
+I tested [a key maximum per 32 key cells](https://github.com/lambda-symbolics/llama.cpp/commit/64f2002) with the [compact attention fixture](https://github.com/lambda-symbolics/llama.cpp/blob/fca3d9b/tests/test-majorana-attn.cpp). The existing mask summary writes the maximum as a signed integer. The attention shader reads it instead of reducing the key positions in each subgroup. Both arms used staged F16 K and V, 64 query rows per tile, 32 key columns per tile, and F32 accumulation.
+
+The five compact cases and the dense fallback matched bit for bit across 12,923,904 output values. The shallow case at 1,600 KV cells used two K splits in both arms. The maximum absolute error against the CPU reference was 0.00028406316 across four oracle cases per arm.
+
+| KV cells at 1,024 queries | Control (ms) | Key maxima (ms) | Time reduction |
+| ---: | ---: | ---: | ---: |
+| 8,192 | 5.672687 | 5.560989 | 1.97% |
+| 65,536 | 33.134646 | 31.969617 | 3.52% |
+| 172,288 | 89.854757 | 87.185011 | 2.97% |
+
+Each value is the mean of six medians from three ABBA blocks. Each median covers 11 untraced graph executions after three warmups. Both candidate medians were faster than both controls in every block at all three extents. The deepest case missed the required 5% reduction, so I skipped a full-model run. The lowest samples were 2,142.465 MiB of free VRAM and 10.463 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
