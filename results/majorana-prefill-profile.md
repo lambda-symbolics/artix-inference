@@ -281,3 +281,20 @@ All four runs processed 172,063 uncached tokens, retrieved the exact answer and 
 | A2 | 512 | 235.835 | 239.248 | 126 | 1,958.070 | 13.146 |
 
 Mean engine prefill fell from 235.252 s to 220.706 s (6.18%). The planning estimate at 1,024 was 761 MiB of free VRAM. The lowest measured sample was 1,645.746 MiB. I verified the restored production worker after the trial. I did not deploy microbatch 1,024.
+
+## Compare routed projections at wider microbatches
+
+I used the [routed projection fixture](../bench/routed-f16-check.cpp) with the same Vulkan library as in the full-window comparison. It uses synthetic weights and eight experts per token. The Q2_K gate and up shape has 2,304 output rows and 2,304 input values shared across routes. The Q4_0 down shape has 2,304 output rows and 1,152 input values per route. In the skewed cases, the first 97/256 of the batch uses the same eight experts. The length of that prefix is rounded up to a whole token. The other tokens use the balanced generator.
+
+All 12 RX 7800 XT cases had finite outputs and passed the CPU comparison. The largest relative RMS error was 0.005106. I verified the subgroup F16-accumulation pipeline for Q2_K and the subgroup Q8_1 pipeline for Q4_0 at all three widths. On Intel Xe I also checked Q2_K at 256 and 512 and Q4_0 at 512 and 1,024. The largest relative RMS error there was 0.003928.
+
+I ran widths 512, 768 and 1,024 in that order and then in reverse. Each table entry is the mean of two medians in milliseconds. Each median covers 17 executions after three warm-ups and excludes tensor upload.
+
+| Weight and routing | 512 tokens (ms) | 768 tokens (ms) | 1,024 tokens (ms) |
+| --- | ---: | ---: | ---: |
+| Q2_K balanced | 3.087 | 3.953 | 4.717 |
+| Q2_K skewed | 3.184 | 3.955 | 4.598 |
+| Q4_0 balanced | 1.955 | 2.305 | 2.740 |
+| Q4_0 skewed | 1.965 | 2.368 | 2.644 |
+
+From 512 to 1,024 tokens, time per token fell by 23.60% to 27.79% for Q2_K and by 29.94% to 32.74% for Q4_0. In all four cases, 768 tokens fell between 512 and 1,024 in time per token. These are isolated projection times. The lowest samples were 3,172.547 MiB of free VRAM and 13.410 GiB of MemAvailable. I verified the production worker before and after the fixture.
