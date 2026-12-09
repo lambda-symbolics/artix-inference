@@ -536,3 +536,19 @@ I ran fusion off, on, on, then off on the RX 7800 XT. I used the same [Vulkan bu
 All four runs retrieved the exact answer from 172,063 uncached tokens and passed the ticket round trip. Mean engine prefill fell from 199.495 to 189.399 s (5.06%). Both fused runs took less time than either control. The control times differed by 0.500 s. Mean HTTP request time fell from 203.148 to 193.004 s (4.99%) at the same generated length.
 
 Both fit estimates left 761 MiB of free VRAM. All resource samples were above the floors. I verified the restored production worker after releasing the GPU lock. I did not deploy the candidate. The qualified Qwen run took 88.906 s for 172,016 uncached tokens, 100.493 s less than the fused Majorana mean.
+
+## Compare F32 and F16 accumulation in staged attention
+
+I used the existing Vulkan pipelines in [a synthetic fixture](https://github.com/lambda-symbolics/llama.cpp/commit/b578f4c). Both paths used compact causal masks, packed positions, direct staging, far relative bias and a tile of 64 query rows by 32 key columns. I verified the two accumulator modes in a separate traced run.
+
+| KV cells | F32 A1 (ms) | F16 B1 (ms) | F16 B2 (ms) | F32 A2 (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 8,192 | 5.767478 | 6.882640 | 6.912036 | 5.653984 |
+| 65,536 | 33.165257 | 43.827974 | 43.795362 | 33.129400 |
+| 172,288 | 89.843589 | 114.994212 | 114.939489 | 89.865339 |
+
+Each entry is the median of 11 untraced executions at 1,024 queries after three warmups. F16 took longer at all three depths. At 172,288 KV cells, the mean of the medians rose from 89.854 to 114.967 ms (27.95%).
+
+Against the CPU reference at 2,048 and 8,192 cells, the largest absolute errors were 0.00020320 for F32 and 0.00115466 for F16. At 172,288 cells, the randomized case differed from Vulkan F32 by at most 0.00078442. In the case with uniform logits and unit values at the same depth, the F16 output was finite, but the maximum absolute difference from F32 was 0.97614.
+
+I kept F32 accumulation and skipped the model comparison. The lowest samples were 2,396.238 MiB of free VRAM and 11.607 GiB of MemAvailable. I verified production after releasing the GPU lock.
