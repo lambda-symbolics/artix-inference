@@ -594,3 +594,17 @@ I used Vulkan `fceb7da` at batch and microbatch 1,024 in all four uninstrumented
 Mean engine prefill fell from 189.204 to 178.841 s (5.48%). Both fused runs took less time than either control. The control times differed by 0.487 s. Mean HTTP time fell from 192.812 to 182.287 s. The HTTP comparison includes seven fewer generated tokens per fused run.
 
 Both fit estimates left 761 MiB of free VRAM. I verified the restored production worker after releasing the GPU lock. I did not deploy the fusion. The qualified Qwen run took 88.906 s for 172,016 uncached tokens, 89.935 s less than the fused Majorana mean.
+
+## Load the first V fragments before softmax
+
+I tested [an opt-in load order](https://github.com/lambda-symbolics/llama.cpp/commit/e1d5710) for the direct CM1 shader. The candidate reads the first two V fragments for the current key tile before the softmax update. Both arms use the same staged F16 cache, compact causal masks, Br64/Bc32 tiles and F32 accumulation. The load order does not change the order of the floating-point operations.
+
+All five output comparisons matched bit for bit. I verified that the candidate used the early loads in three eligible cases and took the original path in two fallback cases.
+
+| KV cells | Control (ms) | Early V loads (ms) | Change |
+| ---: | ---: | ---: | ---: |
+| 8,192 | 5.688032 | 5.666889 | -0.37% |
+| 131,072 | 67.701868 | 69.367738 | +2.46% |
+| 172,288 | 89.837921 | 93.336463 | +3.89% |
+
+Each value is the mean of six medians from three ABBA blocks. Each median covers 11 untraced executions at 1,024 queries after three warmups. At both deeper extents, every early-load median was slower than both controls in the same block. I kept the original load order and skipped the model comparison. The lowest samples were 2,396.531 MiB of free VRAM and 10.478 GiB of MemAvailable. I verified production after releasing the GPU lock.
