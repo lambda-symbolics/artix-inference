@@ -417,3 +417,18 @@ Both runs retrieved the exact answer from 16,435 uncached tokens, generated 130 
 I verified the restored production worker after releasing the GPU lock. The short pair used tracing and does not establish a full-window speedup.
 
 In a separate run at microbatch 64, I counted 99 reuses of a compact graph at the same KV extent and query count as the preceding graph. I matched all 1,064 scheduled nodes to Vulkan dispatches. The run retrieved the exact answer from 16,435 uncached tokens, generated 95 tokens and passed the ticket round trip. The lowest samples were 3,542.070 MiB of free VRAM and 13.409 GiB of MemAvailable. I verified the restored production worker independently. I used this run to check reuse, not to compare microbatch speeds.
+
+## Compare causal masks at the full window
+
+I ran dense, compact, compact, then dense on the same [Vulkan build](https://github.com/lambda-symbolics/llama.cpp/commit/4377602) without tracing. I changed only `LLAMA_TRY_CAUSAL_THRESHOLDS`. Both arms used batch and microbatch 1,024, packed positions, direct staging, 32 key columns and far relative bias. This build did not include precomputed key maxima.
+
+| Run | Engine prefill (s) | HTTP request (s) | Generated tokens | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Dense A1 | 219.260126 | 222.925183 | 136 | 2,186.746 | 12.923 |
+| Compact B1 | 199.922090 | 203.589146 | 136 | 2,147.090 | 13.311 |
+| Compact B2 | 199.854960 | 203.523162 | 136 | 1,851.090 | 13.286 |
+| Dense A2 | 220.095658 | 223.769322 | 136 | 2,186.820 | 12.985 |
+
+All four runs retrieved the exact answer from 172,063 uncached tokens and passed the ticket round trip. Mean engine prefill fell from 219.678 to 199.889 s (9.01%). Both compact runs took less time than either dense run. The two dense times differed by 0.836 s, and the two compact times differed by 0.067 s. Mean HTTP request time fell from 223.347 to 203.556 s (8.86%) at the same generated length.
+
+Both fit checks passed. The run did not skip an arm or cross the resource floors. The sampled minima are for the whole board and host. They do not measure the allocation of the mask. I verified the restored production worker independently after releasing the GPU lock. I did not deploy the candidate.
