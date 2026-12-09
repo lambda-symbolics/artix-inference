@@ -30,7 +30,7 @@ float sample(uint32_t & state) {
 }
 
 void check(ggml_backend_t backend, ggml_type type, int n, bool skewed, bool perf, bool majorana = false,
-           const char * output_path = nullptr) {
+           const char * output_path = nullptr, bool skipped = false) {
     const int m = majorana ? 2304 : 512;
     const bool routed_input = majorana && type == GGML_TYPE_Q4_0;
     const int k = routed_input ? 1152 : majorana ? 2304 : 2048;
@@ -51,7 +51,7 @@ void check(ggml_backend_t backend, ggml_type type, int n, bool skewed, bool perf
         ggml_backend_alloc_ctx_tensors(ctx.get(), backend), ggml_backend_buffer_free);
     require(buffer != nullptr, "Could not allocate tensors.");
 
-    uint32_t state = 0x31a7a5fe;
+    uint32_t state = skipped ? 0x4da62c19 : 0x31a7a5fe;
     const size_t row_bytes = ggml_row_size(type, k);
     const size_t bank_bytes = m * row_bytes;
     std::vector<uint8_t> weights(banks * bank_bytes);
@@ -78,7 +78,7 @@ void check(ggml_backend_t backend, ggml_type type, int n, bool skewed, bool perf
     for (int t = 0; t < n; ++t) {
         const int base = skewed && t < skew_end ? 32 : (t * 13 + t / 11) % experts;
         for (int j = 0; j < used; ++j) {
-            route[t * used + j] = (base + j * 19) % experts;
+            route[t * used + j] = skipped && (t + j * 7) % 17 == 0 ? -1 : (base + j * 19) % experts;
         }
     }
     ggml_backend_tensor_set(b, input.data(), 0, ggml_nbytes(b));
@@ -109,6 +109,13 @@ void check(ggml_backend_t backend, ggml_type type, int n, bool skewed, bool perf
     ggml_backend_tensor_set(dst, output.data(), 0, ggml_nbytes(dst));
     compute();
     ggml_backend_tensor_get(dst, output.data(), 0, ggml_nbytes(dst));
+    for (size_t i = 0; i < route.size(); ++i) {
+        if (route[i] == -1) {
+            for (int r = 0; r < m; ++r) {
+                require(output[i * m + r] == 0.0f, "The output for a skipped route is not zero.");
+            }
+        }
+    }
     for (float v : output) {
         require(std::isfinite(v), "The routed product contains a nonfinite value.");
     }
@@ -124,6 +131,9 @@ void check(ggml_backend_t backend, ggml_type type, int n, bool skewed, bool perf
         }
         next += evenly_spaced;
         for (int j = 0; j < used; ++j) {
+            if (route[t * used + j] == -1) {
+                continue;
+            }
             const int a_bank = route[t * used + j] % banks;
             for (int l = 0; l < checked_rows; ++l) {
                 const int r = l * (m - 1) / (checked_rows - 1);
@@ -163,14 +173,16 @@ int main(int argc, char ** argv) {
     const int layout = majorana_width ? 4 : 2;
     const int mode = layout + 1;
     const bool routed_tile = (argc == 4 || write_output || majorana_width) && (majorana || std::strcmp(argv[1], "896") == 0) &&
-            (std::strcmp(argv[layout], "balanced") == 0 || std::strcmp(argv[layout], "skewed") == 0) &&
+            (std::strcmp(argv[layout], "balanced") == 0 || std::strcmp(argv[layout], "skewed") == 0 ||
+             (majorana_width && std::strcmp(argv[layout], "skipped") == 0 && std::strcmp(argv[mode], "check") == 0)) &&
             (std::strcmp(argv[mode], "check") == 0 || std::strcmp(argv[mode], "perf") == 0);
     if (!routed_tile && (argc != 2 || (std::strcmp(argv[1], "512") && std::strcmp(argv[1], "896")))) {
         std::fprintf(stderr, "Usage: %s <512|896>\n"
                              "       %s <896|majorana> <balanced|skewed> <check|perf>\n"
-                               "       %s majorana <balanced|skewed> check <output-file>\n"
-                             "       %s majorana <q2_k|q4_0> <256|512|768|1024> <balanced|skewed> <check [output-file]|perf>\n",
-                               argv[0], argv[0], argv[0], argv[0]);
+                             "       %s majorana <balanced|skewed> check <output-file>\n"
+                             "       %s majorana <q2_k|q4_0> <256|512|768|1024> <balanced|skewed> <check [output-file]|perf>\n"
+                             "       %s majorana <q2_k|q4_0> <256|512|768|1024> skipped check [output-file]\n",
+                             argv[0], argv[0], argv[0], argv[0], argv[0]);
         return 2;
     }
     try {
@@ -183,8 +195,9 @@ int main(int argc, char ** argv) {
         if (majorana) {
             const ggml_type type = majorana_width && std::strcmp(argv[2], "q4_0") == 0 ? GGML_TYPE_Q4_0 : GGML_TYPE_Q2_K;
             const int width = majorana_width ? std::atoi(argv[3]) : 256;
-            check(backend.get(), type, width, std::strcmp(argv[layout], "skewed") == 0,
-                    std::strcmp(argv[mode], "perf") == 0, true, write_output ? argv[mode + 1] : nullptr);
+            const bool skipped = std::strcmp(argv[layout], "skipped") == 0;
+            check(backend.get(), type, width, skipped || std::strcmp(argv[layout], "skewed") == 0,
+                  std::strcmp(argv[mode], "perf") == 0, true, write_output ? argv[mode + 1] : nullptr, skipped);
         } else if (routed_tile) {
             for (ggml_type type : {GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ3_S}) {
                 check(backend.get(), type, n, std::strcmp(argv[2], "skewed") == 0, std::strcmp(argv[3], "perf") == 0);
