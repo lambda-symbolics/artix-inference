@@ -749,3 +749,17 @@ Each entry is the mean of six medians from three ABBA blocks. Each median covers
 I verified that both routing layouts used the candidate pipeline and that all 18,874,368 F32 outputs per layout matched bit for bit. The largest relative RMS error against the sampled CPU reference at width 1,024 was 0.0050147914 for Q2_K. Q2_K at width 256 and Q4_0 at width 1,024 used the original pipelines and matched bit for bit.
 
 Neither layout reached the 5% threshold, so I skipped the model replay. The lowest samples were 3,178.043 MiB of free VRAM and 10.365 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Estimate memory for larger microbatches
+
+I used the memory estimator on the [qualified Majorana build](https://github.com/lambda-symbolics/llama.cpp/commit/6d209cd) at a context of 176,128 tokens. I set batch and microbatch to the same width and kept the qualified Q8_0 key cache and Q4_0 value cache. The estimates subtract the same allowances of 767 and 688 MiB as the 1,024-token comparison. The planning floor was 544 MiB of projected free VRAM.
+
+| Batch and microbatch | Context (MiB) | Compute (MiB) | Projected free VRAM (MiB) |
+| ---: | ---: | ---: | ---: |
+| 1,024 | 2,373 | 1,575 | 761 |
+| 1,152 | 2,389 | 1,772 | 548 |
+| 1,216 | 2,389 | 1,871 | 449 |
+| 1,280 | 2,389 | 1,969 | 351 |
+| 1,536 | 2,405 | 3,382 | −1,078 |
+
+Of the larger widths, 1,152 was the only one that passed the planning screen. These estimates do not establish runtime fit. I ran the estimator without stopping production and verified the worker after releasing the GPU lock.
