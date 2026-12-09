@@ -1029,3 +1029,17 @@ I averaged six medians per arm from three ABBA blocks. Each median covers 11 unt
 I recorded 462 resource samples. The minima were 2,361.555 MiB of free VRAM and 4.623 GiB of MemAvailable. I verified the idle production worker after releasing the GPU lock.
 
 In a separate diagnostic I measured 192 VGPRs and 108 SGPRs in both arms. Neither arm used scratch or spilled registers. The reported workgroup memory allocation was 9 KiB for direct loads and 18 KiB for shared keys. I excluded this diagnostic from the timing comparison.
+
+## Reuse K and V across two query panels per wave
+
+I tested [two query panels per wave](https://github.com/lambda-symbolics/llama.cpp/commit/b8f264baf5444c0b6752d00bdeff1ecfd61fe956) on the RX 7800 XT. I used two wave64 waves in place of four. The two 16-row panels in a wave used the same K and V fragments and separate softmax accumulators. I kept the 64 × 32 mask tile and the staged F16 K and V buffers. The host enables this path only for the direct F32 accumulation variant with the far-bias epilogue and causal thresholds.
+
+I validated the built F32 SPIR-V and checked the route at five compact shapes. I compared the candidate with the option off and on against `eb37453`. Each comparison covered 51,695,616 bytes from the compact cases and the dense fallback. The outputs matched bit for bit. The largest absolute error against the CPU reference was 0.00028406316 across four cases per arm.
+
+| Build | VGPRs | SGPRs | Spilled VGPRs | Scratch (bytes) | LDS (bytes) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `eb37453` | 192 | 108 | 0 | 0 | 9,216 |
+| Candidate, option off | 192 | 108 | 0 | 0 | 9,216 |
+| Candidate, option on | 256 | 108 | 6 | 1,536 | 9,216 |
+
+I stopped before timing because the two-panel shader spilled registers. I kept one panel per wave and did not run a model replay. The 199 resource samples recorded at least 2,359.820 MiB of free VRAM and 4.622 GiB of MemAvailable. I verified the idle production worker after releasing the GPU lock.
