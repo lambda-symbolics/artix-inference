@@ -396,3 +396,9 @@ All four full-window runs retrieved the exact answer from 172,063 uncached token
 I tested [a row threshold for each KV cell](https://github.com/lambda-symbolics/llama.cpp/commit/de09320). The threshold is the first query row that can attend to the cell. The query count marks cells that all queries must mask. The representation requires one sequence and queries in causal order.
 
 The host test compared the masked entries against the dense predicate. It covered holes, cells outside the sequence, repeated positions, 2D ordering and padding. I also checked that out-of-order queries were rejected. The release build, the AddressSanitizer and UndefinedBehaviorSanitizer build, and the registered CTest test passed. The test did not change the model graph or measure prefill.
+
+## Compare compact and dense masks in staged Vulkan attention
+
+I tested [the compact mask on the RX 7800 XT](https://github.com/lambda-symbolics/llama.cpp/commit/26e8d96). The fixture used Q8_0 keys, Q4_0 values and packed relative positions. The three cases used 2,048, 4,096 and 8,192 KV cells, paired with 67, 256 and 1,024 queries, respectively. All compact outputs matched the dense outputs bit for bit in the same staged path. The largest absolute error against the CPU reference was 0.00020026.
+
+I verified the 32-column compact route in all three cases. The graph allocator did not allocate the replaced dense tensor. The CPU, Intel Xe and RX 7800 XT without staging used the dense path. I also checked that the RX 7800 XT rejected a compact mask for 1,537 KV cells. The lowest samples were 3,267.004 MiB of free VRAM and 10.642 GiB of MemAvailable. I verified the production worker after releasing the GPU lock. The test did not change the model graph or measure prefill.
