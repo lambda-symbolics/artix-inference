@@ -1043,3 +1043,19 @@ I validated the built F32 SPIR-V and checked the route at five compact shapes. I
 | Candidate, option on | 256 | 108 | 6 | 1,536 | 9,216 |
 
 I stopped before timing because the two-panel shader spilled registers. I kept one panel per wave and did not run a model replay. The 199 resource samples recorded at least 2,359.820 MiB of free VRAM and 4.622 GiB of MemAvailable. I verified the idle production worker after releasing the GPU lock.
+
+## Split the key range in deep staged attention
+
+I tested [two key splits](https://github.com/lambda-symbolics/llama.cpp/commit/f94d9836cccc15e9e1cf91ef14f5b8786d528cbd) on the RX 7800 XT. I kept the original Br64/Bc32 wave64 shader and the causal mask. I enabled the second split for eligible calls with at least 256 queries and 8,192 KV cells. The existing F32 reduction combines the partial softmax results. At 1,024 queries the two splits require 24.375 MiB for the partial outputs and softmax statistics.
+
+I verified both split counts in separate traces, including an uneven partition at 8,224 cells and a partial query tile at 257 queries. The upper bound on the absolute error against the CPU reference was 0.000196 in all three arms. The option-off build matched `eb37453` across all 51,695,616 snapshot bytes. The two unchanged compact cases and the dense fallback also matched bit for bit with the option on. Split-K changes the order of the floating-point operations in the eligible cases.
+
+| KV cells at 1,024 queries | One split (ms) | Two splits (ms) | Time reduction |
+| --- | ---: | ---: | ---: |
+| 8,192 | 5.542213 | 5.340429 | 3.641% |
+| 65,536 | 31.675536 | 30.702046 | 3.073% |
+| 172,288 | 87.785452 | 85.583442 | 2.508% |
+
+I averaged six medians per arm from three ABBA blocks. Each median covers 11 untraced graph runs after three warmups. Both candidate medians beat both controls in every block at all three depths. The reduction fell short of 5% at every depth, so I skipped the model replay.
+
+The 455 samples recorded at least 2,336.996 MiB of free VRAM and 4.609 GiB of MemAvailable. I verified the idle production worker after releasing the GPU lock.
