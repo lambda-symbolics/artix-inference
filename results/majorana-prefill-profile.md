@@ -314,3 +314,18 @@ I attributed the GPU timestamps in 13 complete blocks to the first operation of 
 | Total | 213.195 | 1,452,003 |
 
 Deep multiquery attention accounted for 69.071 GPU s. Deep calls with at least 131,072 KV cells accounted for 27.287 GPU s. The Q2_K routed projections accounted for 36.428 GPU s and the Q4_0 routed projections for 13.254 GPU s. In the other category, groups that began with `MUL` accounted for 13.725 GPU s and groups that began with `SCALE` for 8.388 GPU s. These times can include later operations fused into the same group.
+
+## Compare 32 and 64 key columns at the full window
+
+I used Vulkan build `945b4dc` and model graph `705f261` in all four runs. Batch and microbatch were both 1,024. I kept packed positions, direct F16 staging and far-bin reuse enabled. In a separate short pair I verified 64 eligible far-bin calls per arm. The control used 32 columns for those calls and the candidate used 64. Both used 32 columns for 608 ineligible staged calls. The short pair passed exact retrieval at 16,435 uncached tokens and both ticket round trips. I disabled tracing for the timed runs.
+
+All four full-window runs processed 172,063 uncached tokens, retrieved the exact answer and passed the ticket round trip. The generated count matched within each arm and differed between arms. The HTTP times are observed rather than an equal-decode comparison.
+
+| Run | Key columns | Engine prefill (s) | HTTP (s) | Generated tokens | Min. free VRAM (MiB) | Min. MemAvailable (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| A1 | 32 | 219.993 | 223.682 | 136 | 1,829.242 | 12.937 |
+| B1 | 64 | 234.636 | 238.077 | 126 | 1,540.090 | 12.981 |
+| B2 | 64 | 235.403 | 238.851 | 126 | 1,644.176 | 12.984 |
+| A2 | 32 | 220.776 | 224.462 | 136 | 1,925.332 | 12.972 |
+
+Mean engine prefill rose from 220.385 s to 235.020 s (6.64%). The full-model result reversed the small gain in the 256-query fixture. I kept 32 columns and verified the restored production worker after the trial.
