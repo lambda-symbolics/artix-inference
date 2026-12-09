@@ -484,3 +484,18 @@ Each entry is the median of 11 graph executions after three warmups. I ran the c
 I compared every output bit in four cases: the fallback to 64 rows at 4,096 KV cells, a mask with holes at 8,192 cells, a partial tile with 1,003 queries and the deepest case at 172,288 cells. Both candidates matched the control bit for bit. The largest absolute error against the CPU reference was 0.00020025112 across the three oracle cases, which reached 8,192 cells.
 
 Both candidates took longer than either control at every depth. I kept 64 query rows and skipped a full-model comparison. The lowest samples were 2,398.391 MiB of free VRAM and 10.387 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Inspect the SiTU graph after Vulkan optimization
+
+I used an [opt-in trace](https://github.com/lambda-symbolics/llama.cpp/commit/bf75fa8) to inspect one graph at microbatch 1,024 on the RX 7800 XT. All 48 SiTU outputs had the same F32 shape and operation order. The gate and up views each had shape `[1152, 8, 1024, 1]`. They read from the same `[2304, 8, 1024, 1]` routed projection at byte offsets 0 and 4,608. Both views had strides of 4, 9,216, 73,728 and 75,497,472 bytes.
+
+After the two views, the executable operations were gate scale, gate sigmoid, up scale, gate tanh, up tanh, gate scale, up scale and two multiplies. These operations were consecutive in the optimized graph. The sigmoid took the unscaled gate. The four scale factors, in order within each branch, had these F32 bit patterns:
+
+| Branch | Scale before tanh | Scale after tanh |
+| --- | ---: | ---: |
+| Gate | `0x3e800000` | `0x40800000` |
+| Up | `0x3d23d70a` | `0x41c80000` |
+
+All four scale offsets were positive zero. Within the Vulkan graph, the gate view had two consumers. The up view and each arithmetic intermediate had one consumer. The trace establishes the pattern for a fixture. It does not establish that the allocator permits early writes to the final output.
+
+The short run retrieved the exact answer from 16,435 uncached tokens, generated 130 tokens and passed the ticket round trip. The lowest samples were 3,111.078 MiB of free VRAM and 13.375 GiB of MemAvailable. I verified the restored production worker after releasing the GPU lock. I did not fuse or time SiTU in isolation.
