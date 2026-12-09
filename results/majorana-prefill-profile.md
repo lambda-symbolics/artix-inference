@@ -850,3 +850,17 @@ I used all-command timestamps and added barriers before K and between K and V. T
 I weighted the fixture means by the shapes in the [archived compact profile](https://github.com/lambda-symbolics/artix-inference/commit/0a5d1b5). For 1,288 calls at 1,020 or 1,024 queries and at least 8,192 KV cells, linear interpolation gives about 1.51 GPU s of conversion. The archived time for those whole attention calls was 61.23 GPU s. Including all 8,016 calls that matched the head dimensions, query minimum and KV minimum gives about 1.69 GPU s if every call staged. That estimate scales the 8,192-cell measurement by cell count below 8,192. The archive does not record eligibility for each call. The backend also checks the types, bias, sparse route, tensor layout and scratch fit.
 
 I kept the shared scratch. A persistent F16 copy of either K or V for one full layer at 176,128 cells would cost 344 MiB before any savings from scratch. The planning margin above the 544 MiB floor was 217 MiB. I did not establish that the shared scratch could be reclaimed. The fixture sampled at least 2,396.574 MiB of free VRAM and 10.499 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+## Separate probability and score scratch in attention
+
+I tested [a separate F16 buffer for the probabilities](https://github.com/lambda-symbolics/llama.cpp/commit/d8176cc) on the RX 7800 XT. The buffer adds 4 KiB of LDS per workgroup and removes two subgroup barriers per KV tile. Both arms used wave64, Br64/Bc32, F32 accumulation and the far-bias epilogue.
+
+I compared the five compact cases and the dense fallback bit for bit. All 12,923,904 values matched. The largest absolute error against the CPU reference was 0.00028406316 across four cases per arm. The trace confirmed that the candidate used the separate buffer in all five compact cases.
+
+| KV cells at 1,024 queries | Control (ms) | Separate buffer (ms) | Time increase |
+| ---: | ---: | ---: | ---: |
+| 8,192 | 5.554661 | 5.569467 | 0.267% |
+| 65,536 | 31.858871 | 31.925169 | 0.208% |
+| 172,288 | 87.282606 | 88.464098 | 1.354% |
+
+I averaged six medians per arm from three ABBA blocks. Each median covers 11 untraced graph runs. The candidate missed the 5% threshold, so I kept the original buffer layout and skipped the model replay. The lowest samples were 2,396.496 MiB of free VRAM and 10.748 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
