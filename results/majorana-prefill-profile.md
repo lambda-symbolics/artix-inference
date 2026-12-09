@@ -1091,3 +1091,21 @@ In the short trace, both arms processed 16,435 uncached tokens and generated 95 
 I started a fresh worker for every run and timed the four runs without tracing. All four processed 172,063 uncached tokens and generated 129 tokens. All passed exact retrieval and the ticket round trip. The fit estimate left 761 MiB of free VRAM in both arms.
 
 Mean engine prefill fell from 168.110 s to 165.053 s (1.82%). Mean HTTP time fell from 171.565 s to 168.510 s (1.78%). The slower B run beat the faster A run by 2.757 s in engine time. The mean for B was 76.222 s above the separate [live Qwen result](qwen-paired-attention.md) of 88.832 s at 172,016 uncached tokens. I verified the restored production worker after releasing the GPU lock. I did not deploy BM128.
+
+## Summarize fully visible tiles that use the far bias
+
+I tested an [opt-in fourth code](https://github.com/lambda-symbolics/llama.cpp/commit/b7a96df63e9e13ddb73ec4ba9d50e8b86a1b1d92) in the two-bit causal mask summary. I used the code only for complete 64 × 32 tiles. All thresholds had to admit the first query row. The minimum query position also had to exceed the maximum key position by at least 1,024. The new code skips the key position reduction in each attention subgroup and uses the existing far-bias calculation. It does not change which keys are visible.
+
+The [pairwise oracle](../bench/majorana-far-mask-oracle.lisp) agreed with the classification on 4,096 randomized tiles and fixed cases that cover holes, partial tiles, nonmonotone positions, signed limits and the 1,023/1,024 boundary. At 1,024 queries and 172,288 cells in the synthetic causal context, 99.37% of the unmasked or partly masked tiles qualified. That percentage comes from the CPU oracle, not from a model trace.
+
+I used the same Vulkan library in both arms. I set `GGML_VK_TRY_MAJORANA_FAR_MASK_SUMMARY` to `0` in A and `1` in B. I verified that the producer and consumer were enabled together in all five compact cases and disabled in the dense fallback. The outputs matched bit for bit across 51,695,616 bytes per arm. The largest absolute error against the CPU reference was 0.00028406316 across four cases per arm.
+
+| KV cells at 1,024 queries | Control (ms) | Far mask summary (ms) | Change in time |
+| --- | ---: | ---: | ---: |
+| 8,192 | 5.548898 | 5.561281 | +0.223% |
+| 65,536 | 31.701328 | 31.657494 | −0.138% |
+| 172,288 | 87.373689 | 87.064951 | −0.353% |
+
+I averaged six medians per arm from three ABBA blocks. Each median covers 11 untraced graph runs after three warmups. The timings include F16 staging and mask summary construction. At 172,288 cells both candidate medians beat both controls in one block out of three. No block met the 5% threshold. I skipped the model replay and did not deploy the code.
+
+The 419 samples recorded at least 2,142.484 MiB of free VRAM and 11.471 GiB of MemAvailable. I left the production worker loaded and verified it after releasing the GPU lock.
