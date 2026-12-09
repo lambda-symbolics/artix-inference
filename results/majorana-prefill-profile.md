@@ -954,3 +954,20 @@ I verified the selected pipeline and the specialization values. The outputs matc
 I averaged six medians per arm from three ABBA blocks. Each median covers 17 untraced graph runs. In every block the slower candidate median was strictly below 95% of the faster control median. I did not compare combined and packed-only reuse in a paired trial.
 
 I counted 16 static WMMA instructions in both arms. Static LDS loads fell from 143 to 119, and LDS stores rose from 50 to 52. The driver reported 84 VGPRs for the control and 96 for the candidate. Both used 12 KiB of LDS and neither spilled registers. These are counts from the compiled shader, not counts of executed instructions. The timing trial sampled at least 3,177.328 MiB of free VRAM and 10.565 GiB of MemAvailable. I verified the production worker after releasing the GPU lock.
+
+### Measure combined reuse at the full window
+
+I used the same libraries for the short trace and the full comparison. Both arms used a 176,128-token slot, batch and microbatch 1,024, and the far-bias epilogue. I enabled `GGML_VK_TRY_MAJORANA_Q2_K_REUSE_AB` in B.
+
+In the short trace, both arms processed 16,435 uncached tokens, generated 95 tokens and passed exact retrieval and the ticket round trip. I counted 720 routed Q2_K dispatches per arm and verified the selected pipeline. The sequence of compact attention dispatches matched across arms, including the 64 dispatches at 1,024 queries.
+
+| Run | Engine prefill (s) | HTTP request (s) | Free VRAM minimum (MiB) | MemAvailable minimum (GiB) |
+| --- | ---: | ---: | ---: | ---: |
+| A1 | 172.242196 | 175.664637 | 1,828.988 | 13.292 |
+| B1 | 168.151554 | 171.581988 | 1,924.988 | 13.284 |
+| B2 | 168.183264 | 171.624858 | 1,988.988 | 13.283 |
+| A2 | 172.628219 | 176.057922 | 2,473.984 | 13.255 |
+
+I started a fresh worker for every run and timed the four runs without tracing. All four processed 172,063 uncached tokens, generated 129 tokens and passed exact retrieval and the ticket round trip. The fit estimate was 761 MiB of free VRAM in both arms.
+
+Mean engine prefill fell from 172.435 s to 168.167 s (2.48%). Mean HTTP time fell from 175.861 s to 171.603 s (2.42%). The slower B run beat the faster A run by 4.059 s in engine time and 4.040 s in HTTP time. The candidate mean was 79.261 s above the separate Qwen result of 88.906 s at 172,016 uncached tokens. I verified the production worker after releasing the GPU lock. I did not deploy the candidate.
