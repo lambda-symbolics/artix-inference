@@ -1,6 +1,6 @@
 # Measurements on the RX 7800 XT
 
-Start with the [paired row reuse rollout](results/qwen-paired-attention.md#deploy-paired-row-reuse) for the live timings. The measurements below cover earlier profiles.
+See the [Swift rollout](results/qwen-swift.md#deploy-swift) for the live timings and [paired row reuse](results/qwen-paired-attention.md#deploy-paired-row-reuse) for the previous decoder. The measurements below cover earlier profiles.
 
 ## Cold prefill and the cost of switching chats
 

@@ -40,3 +40,19 @@ perl "$bench/score-qwen-swift.pl"
 ```
 
 Run the scorer on an isolated Linux test machine. I used Bubblewrap and SBCL 2.6.11. Each proposed function ran in a separate sandbox. I required one readable `defun` and checked the [fixtures](../bench/qwen-swift.lisp). The cases include cached NIL values, repeated items and consecutive runs. These are functional checks. They do not prove asymptotic complexity.
+
+## Deploy Swift
+
+I switched `artix/qwen4-35b-a3b` to Swift GSQ-RCO IQ2_S and kept the default thinking budget of 768 tokens. I kept the original weights and profile for [rollback](../SETUP.md#switch-the-qwen-alias-to-swift).
+
+| Live request | New tokens | Engine prefill (s) | HTTP (s) |
+| --- | ---: | ---: | ---: |
+| A1 | 172,016 | 88.926 | 89.204 |
+| B1 | 78,176 | 37.814 | 39.852 |
+| A2 | 23 | 0.325 | 4.648 |
+| B2 | 23 | 0.262 | 2.008 |
+| A-count | 34 | 0.314 | 5.642 |
+
+I verified that A1 had zero cached tokens. All four retrieval answers, the count and the ticket round trip were correct. Inkling and Majorana also passed cold retrieval at 32k tokens and the ticket round trip. The lowest samples were 963.141 MiB of free VRAM and 4.722 GiB of available RAM.
+
+After releasing the GPU lock, I verified the Swift weights, the mapped libraries, the worker settings and the WireGuard listener. Qwen was the only loaded model and was idle.

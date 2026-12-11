@@ -5,9 +5,18 @@ export LC_ALL=C
 : "${LLAMA_URL:?Set the WireGuard origin}"
 export LLAMA_URL
 case $LLAMA_URL in http://*:8080) ;; *) exit 2 ;; esac
-action=${1:?Use preflight, deploy, rollback or verify}
+action=${1:?Specify a rollout action}
+decoder=base
 case $action in
-    preflight|deploy) test "$#" -eq 4; binary=$2; A=$3; B=$4 ;;
+    swift-*) decoder=swift; action=${action#swift-} ;;
+esac
+case $action in
+    preflight|deploy)
+        if test "$decoder" = swift; then
+            test "$#" -eq 3; A=$2; B=$3
+        else
+            test "$#" -eq 4; binary=$2; A=$3; B=$4
+        fi ;;
     rollback|verify) test "$#" -eq 1 ;;
     *) exit 2 ;;
 esac
@@ -26,6 +35,12 @@ qwen=qwen4-35b-a3b
 core_path=$cache:$core
 paired_path=$cache:$paired:$core
 paired_sha=000f0386f9c3f033eb18354dc8c825e91d3f5bf08b71ce0c3a0d47fb62d64073
+swift_preset=$p/models-lru-swift-176128.ini
+swift_profile=$p/router-lru-swift-paired-reuse-176128.conf
+models=/var/lib/llama/models
+tier=Qwen4-35B-A3B-GSQ-RCO-IQ2_S
+swift=$models/Swift-$tier/Swift-$tier
+original=$models/$tier/$tier
 
 exec 9<>"$b/gpu.lock"
 flock -n 9
@@ -53,7 +68,8 @@ worker() {
         *) return 1 ;;
     esac
     case $mode in
-        paired) vk=$paired; lib_path=$paired_path; expected=$d/paired.env ;;
+        paired|swift) vk=$paired; lib_path=$paired_path; expected=$d/paired.env
+            if test "$mode" = swift && test "$owner" = "$qwen"; then model=Swift-$model; fi ;;
         core) vk=$core; lib_path=$core_path; expected=$d/core.env ;;
         *) return 1 ;;
     esac
@@ -156,6 +172,40 @@ profile_env() {
 profile_env "$base" >"$d/core.env"
 profile_env "$d/router.conf" >"$d/paired.env"
 
+if test "$decoder" = swift; then
+    cmp -s "$profile" "$d/router.conf"
+    binary=$paired/libggml-vulkan.so.1
+    sha "$paired_sha" "$binary"
+    awk -v old="$original" -v new="$swift" '
+        $0=="model = "old"-00001-of-00002.gguf" {$0="model = "new"-00001-of-00002.gguf"; n++}
+        {print} END{exit n!=1}' "$preset" >"$d/swift.ini"
+    awk -v old="--models-preset $preset " -v new="--models-preset $swift_preset " '
+        /^OPTIONS=/ && (i=index($0,old)){ $0=substr($0,1,i-1) new substr($0,i+length(old)); n++ }
+        {print} END{exit n!=1}' "$profile" >"$d/swift.conf"
+    if test "$action" = preflight; then
+        cmp -s "$conf" "$profile"
+        sha ede972df797c4b04be5bda5da2061659e2cd2254f02fdad20a13bde3e605c351 "$swift-00001-of-00002.gguf"
+        sha 864fccf96080ea16aad8d15b85bab4fdae8a193b28ff44f6907bf6b3f1f1fae2 "$swift-00002-of-00002.gguf"
+        if test ! -e "$swift_preset"; then install -m 644 "$d/swift.ini" "$swift_preset"; fi
+        if test ! -e "$swift_profile"; then install -m 644 "$d/swift.conf" "$swift_profile"; fi
+    fi
+    cmp -s "$swift_preset" "$d/swift.ini"
+    cmp -s "$swift_profile" "$d/swift.conf"
+    if test "$action" != rollback; then
+        test "$swift-00002-of-00002.gguf" -ef "$original-00002-of-00002.gguf"
+        for part in 00001 00002; do s6-setuidgid llama-svc test -r "$swift-$part-of-00002.gguf" 9>&-; done
+    fi
+    case $action in
+        deploy) sha ede972df797c4b04be5bda5da2061659e2cd2254f02fdad20a13bde3e605c351 "$swift-00001-of-00002.gguf" ;;
+        rollback) sha 69d0b85a261668d35177ec19c25cbbc813554febd217c8245ae47c21ed9f03e3 "$original-00001-of-00002.gguf" ;;
+        verify)
+            cmp -s "$conf" "$swift_profile"
+            idle && worker swift "$loaded" && idle || exit 1
+            printf 'Verified the Swift profile and one idle %s worker.\n' "$loaded"
+            exit 0 ;;
+    esac
+fi
+
 case $action in
     verify)
         cmp -s "$profile" "$d/router.conf" && cmp -s "$conf" "$profile" &&
@@ -165,6 +215,7 @@ case $action in
         exit 0 ;;
     preflight|deploy)
         before=$base target=$profile previous=core next=paired
+        if test "$decoder" = swift; then before=$profile target=$swift_profile previous=paired next=swift; fi
         cmp -s "$conf" "$before"
         sha "$paired_sha" "$binary"
         sha 85b86e2f1afb3fc19276642564f4d0e8150e772953b92daab2722265d8a24c77 "$A"
@@ -175,7 +226,7 @@ case $action in
         sha 41d7e1c8818723f6f9d9d85a6be5f31f2e97ab428542b5efe6f375fbeb133de1 "$bench/ticket-roundtrip.pl"
         sha 1a5d9fd8583448dc76e241e370fb1c5231a4dcf21cca57c24ba8308c8e379833 "$bench/qwen-low-tool.request.json"
         for f in full-window check-full-window inkling-prefill ticket-roundtrip; do perl -c "$bench/$f.pl" 9>&-; done
-        install -d -m 755 "$paired"
+        if test "$decoder" = base; then install -d -m 755 "$paired"; fi
         if test ! -e "$paired/libggml-vulkan.so.1"; then
             tmp=$(mktemp "$paired/.vulkan.XXXXXXXX")
             install -m 755 "$binary" "$tmp" && sha "$paired_sha" "$tmp" && mv -fT "$tmp" "$paired/libggml-vulkan.so.1" || exit 1
@@ -196,6 +247,7 @@ case $action in
         test "$((board-used))" -ge 536870912 && test "$avail" -ge 4194304 || exit 1 ;;
     rollback)
         before=$profile target=$base previous=paired next=core
+        if test "$decoder" = swift; then before=$swift_profile target=$profile previous=swift next=paired; fi
         cmp -s "$conf" "$before" && cmp -s "$profile" "$d/router.conf" || exit 1
         sha "$paired_sha" "$paired/libggml-vulkan.so.1" ;;
 esac
@@ -244,10 +296,10 @@ if test "$action" = deploy; then
     test ! -e "$d/abort"
     awk 'NF!=2||$1!~/^[0-9]+$/||$2!~/^[0-9]+$/{bad=1} NR==1||$1<v{v=$1} NR==1||$2<r{r=$2}
          END{if(bad||NR<10||v<536870912||r<4194304)exit 1; printf "%.3f MiB free VRAM, %.3f GiB MemAvailable.\n",v/1048576,r/1048576}' resources
-    perl -MJSON::PP -ne 'my $j=decode_json($_); my $t=$j->{timings};
+    ROLLOUT_DECODER=$decoder perl -MJSON::PP -ne 'my $j=decode_json($_); my $t=$j->{timings};
         die unless $t->{prompt_ms}>0 && $j->{wall_s}>0;
         printf "%s: %d new, %.6f s prefill, %.6f s HTTP\n",$j->{id},$t->{prompt_n},$t->{prompt_ms}/1000,$j->{wall_s};
-        die "Cold prefill did not meet 90 seconds\n" if $.==1 && $t->{prompt_ms}>=90000' results.jsonl
+          die "Cold prefill did not meet 90 seconds\n" if $.==1 && $t->{prompt_ms}>=90000 && $ENV{ROLLOUT_DECODER} ne "swift"' results.jsonl
 elif test "$initial" != "$qwen"; then
     idle && load_alias "$initial" && wait_worker "$next" "$initial" || exit 1
 fi

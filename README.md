@@ -6,7 +6,7 @@ Run Qwen, Inkling or Majorana from Autolith on a 16 GiB Radeon RX 7800 XT. The A
 
 Select `artix/qwen4-35b-a3b`, `artix/inkling-2-mini` or `artix/majorana-1` in Autolith. Switching models unloads the previous worker and clears the prompt cache. Saved prompt states use RAM and have no expiry time. The [LRU cache](PREFIX-CACHE.md) evicts the least recently used states first if it needs space.
 
-The deployed Vulkan library is llama.cpp `cf13b52`. During the [live Qwen replay](results/qwen-paired-attention.md#deploy-paired-row-reuse), I measured **88.832 s** of prefill for 172,016 uncached tokens. The full request took 89.096 s over HTTP. Returning to either the 172k or the 78k chat required 23 new prompt tokens.
+I deployed Swift GSQ-RCO IQ2_S under `artix/qwen4-35b-a3b` on Vulkan `cf13b52`. In the [live Swift replay](results/qwen-swift.md#deploy-swift), I measured **88.926 s** of prefill for 172,016 uncached tokens. The full request took 89.204 s over HTTP. Returning to either the 172k or the 78k chat required 23 new prompt tokens.
 
 ## Full-window trials
 

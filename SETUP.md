@@ -25,9 +25,11 @@ sudo ldconfig
 
 ## Install the weights
 
-The primary Qwen preset uses [GSQ-RCO IQ2_S](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/e16ce2d2a5dd6d30fbb0b65b53b98043a484ffce). Keep [AtomicChat AD-IQ2_XS](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-GGUF/tree/0e9b4ef1e8e09de0072a0c64200ae88d24c500cb/split-ple/AD-IQ2_XS) for rollback. Both decoders use the same CPU-mapped Q4_0 n-gram shard from AtomicChat. The decoder runs on the GPU. Do not lock the entire n-gram table in RAM.
+Start with [GSQ-RCO IQ2_S](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/e16ce2d2a5dd6d30fbb0b65b53b98043a484ffce). Keep [AtomicChat AD-IQ2_XS](https://huggingface.co/AtomicChat/Qwen4-35B-A3B-GGUF/tree/0e9b4ef1e8e09de0072a0c64200ae88d24c500cb/split-ple/AD-IQ2_XS) for rollback. Both decoders use the same CPU-mapped Q4_0 n-gram shard from AtomicChat. The decoder runs on the GPU. Do not lock the entire n-gram table in RAM.
 
 Run `sh fetch-models.sh /var/lib/llama/models` with an account that can write there. Allow at least 52 GB for both Qwen decoders, the shared table, and Inkling. The script checks [SHA256SUMS](SHA256SUMS) before renaming a partial download. It links the n-gram shard into the GSQ-RCO directory under the basename expected by the loader.
+
+For [Swift](#switch-the-qwen-alias-to-swift), allow another 13.39 GB for the decoder. I used the same Q4_0 n-gram shard for all three decoders.
 
 ## Install the s6 services
 
@@ -134,6 +136,22 @@ sh deploy-qwen-reuse.sh deploy /absolute/path/to/libggml-vulkan.so.1 /absolute/p
 Preflight stages the library and checks linkage without restarting the service. Reserve the service before running `deploy`. The script restarts the server and checks all three aliases. It requires the full Qwen replay to pass and cold engine prefill to take less than 90 s. See the [live measurements](results/qwen-paired-attention.md#deploy-paired-row-reuse).
 
 Use `sh deploy-qwen-reuse.sh verify` to check the active profile without a restart. To restore the compact `b81a7a0` profile, reserve the service and run `sh deploy-qwen-reuse.sh rollback` with the same `LLAMA_URL`. The restart clears the prompt cache.
+
+## Switch the Qwen alias to Swift
+
+Start from paired row reuse. Keep the original decoder for rollback. Download [Swift GSQ-RCO IQ2_S](https://huggingface.co/ukisai/Swift-Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/a8525bde2c99870b6a82ea348268cd88faad8403). Put `Swift-Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00001-of-00002.gguf` in `/var/lib/llama/models/Swift-Qwen4-35B-A3B-GSQ-RCO-IQ2_S/`. In that directory, link `Swift-Qwen4-35B-A3B-GSQ-RCO-IQ2_S-00002-of-00002.gguf` to the Q4_0 n-gram shard used by the original decoder.
+
+Reserve the service and set `LLAMA_URL` to the WireGuard origin. Run these commands as root:
+
+```sh
+sh deploy-qwen-reuse.sh swift-preflight /absolute/path/to/A.json /absolute/path/to/B.json
+sh deploy-qwen-reuse.sh swift-deploy /absolute/path/to/A.json /absolute/path/to/B.json
+sh deploy-qwen-reuse.sh swift-verify
+```
+
+During preflight, both shard hashes are checked before the Swift preset and router profile are installed. During deployment, all three aliases are tested. For Swift, I record cold prefill time without rolling back for latency alone. The memory limits and exact answer checks apply to both decoders.
+
+To restore the original paired Qwen decoder, reserve the service and run `sh deploy-qwen-reuse.sh swift-rollback`. Check the restored worker with `sh deploy-qwen-reuse.sh verify`. Either switch clears the prompt cache.
 
 ## Connect from Autolith
 
