@@ -17,6 +17,7 @@ case $action in
         else
             test "$#" -eq 4; binary=$2; A=$3; B=$4
         fi ;;
+    budget) test "$decoder" = swift && test "$#" -eq 1 || exit 2 ;;
     rollback|verify) test "$#" -eq 1 ;;
     *) exit 2 ;;
 esac
@@ -68,8 +69,11 @@ worker() {
         *) return 1 ;;
     esac
     case $mode in
-        paired|swift) vk=$paired; lib_path=$paired_path; expected=$d/paired.env
-            if test "$mode" = swift && test "$owner" = "$qwen"; then model=Swift-$model; fi ;;
+        paired|swift|swift1536) vk=$paired; lib_path=$paired_path; expected=$d/paired.env
+            if test "$mode" != paired && test "$owner" = "$qwen"; then
+                model=Swift-$model
+                if test "$mode" = swift1536; then cap=1536; fi
+            fi ;;
         core) vk=$core; lib_path=$core_path; expected=$d/core.env ;;
         *) return 1 ;;
     esac
@@ -191,6 +195,27 @@ if test "$decoder" = swift; then
     fi
     cmp -s "$swift_preset" "$d/swift.ini"
     cmp -s "$swift_profile" "$d/swift.conf"
+    swift_mode=swift
+    budget_preset=$p/models-lru-swift-1536.ini
+    budget_profile=$p/router-lru-swift-1536.conf
+    if test "$action" = budget || cmp -s "$conf" "$budget_profile"; then
+        awk '/^\[/ {qwen=($0=="[qwen4-35b-a3b]")}
+            qwen && $0=="reasoning-budget = 768" {$0="reasoning-budget = 1536"; n++}
+            {print} END{exit n!=1}' "$swift_preset" >"$d/budget.ini"
+        awk -v old="--models-preset $swift_preset " -v new="--models-preset $budget_preset " '
+            /^OPTIONS=/ && (i=index($0,old)){ $0=substr($0,1,i-1) new substr($0,i+length(old)); n++ }
+            {print} END{exit n!=1}' "$swift_profile" >"$d/budget.conf"
+        if test "$action" = budget; then
+            cmp -s "$conf" "$swift_profile"
+            if test ! -e "$budget_preset"; then install -m 644 "$d/budget.ini" "$budget_preset"; fi
+            if test ! -e "$budget_profile"; then install -m 644 "$d/budget.conf" "$budget_profile"; fi
+        else
+            swift_mode=swift1536
+            swift_profile=$budget_profile
+        fi
+        cmp -s "$budget_preset" "$d/budget.ini"
+        cmp -s "$budget_profile" "$d/budget.conf"
+    fi
     if test "$action" != rollback; then
         test "$swift-00002-of-00002.gguf" -ef "$original-00002-of-00002.gguf"
         for part in 00001 00002; do s6-setuidgid llama-svc test -r "$swift-$part-of-00002.gguf" 9>&-; done
@@ -200,7 +225,7 @@ if test "$decoder" = swift; then
         rollback) sha 69d0b85a261668d35177ec19c25cbbc813554febd217c8245ae47c21ed9f03e3 "$original-00001-of-00002.gguf" ;;
         verify)
             cmp -s "$conf" "$swift_profile"
-            idle && worker swift "$loaded" && idle || exit 1
+            idle && worker "$swift_mode" "$loaded" && idle || exit 1
             printf 'Verified the Swift profile and one idle %s worker.\n' "$loaded"
             exit 0 ;;
     esac
@@ -237,6 +262,16 @@ case $action in
             /not found|undefined symbol/{bad=1} $3==v{x++} $3==c{y++} index($3,p)==1{n++}
             END{exit (bad||x!=1||y!=1||n!=6)}' "$d/ldd"
         if test -e "$profile"; then cmp -s "$profile" "$d/router.conf"; else install -m 644 "$d/router.conf" "$profile"; fi
+        ;;
+    budget) before=$swift_profile target=$budget_profile previous=swift next=swift1536 ;;
+    rollback)
+        before=$profile target=$base previous=paired next=core
+        if test "$decoder" = swift; then before=$swift_profile target=$profile previous=$swift_mode next=paired; fi
+        cmp -s "$conf" "$before" && cmp -s "$profile" "$d/router.conf" || exit 1
+        sha "$paired_sha" "$paired/libggml-vulkan.so.1" ;;
+esac
+case $action in
+    preflight|deploy|budget)
         card=
         for dev in /sys/bus/pci/devices/*; do
             if test "$(cat "$dev/vendor") $(cat "$dev/device")" = '0x1002 0x747e'; then test -z "$card"; card=$dev; fi
@@ -245,11 +280,6 @@ case $action in
         used=$(cat "$card/mem_info_vram_used")
         avail=$(awk '$1=="MemAvailable:"{print $2}' /proc/meminfo)
         test "$((board-used))" -ge 536870912 && test "$avail" -ge 4194304 || exit 1 ;;
-    rollback)
-        before=$profile target=$base previous=paired next=core
-        if test "$decoder" = swift; then before=$swift_profile target=$profile previous=swift next=paired; fi
-        cmp -s "$conf" "$before" && cmp -s "$profile" "$d/router.conf" || exit 1
-        sha "$paired_sha" "$paired/libggml-vulkan.so.1" ;;
 esac
 idle
 initial=$loaded
@@ -262,7 +292,7 @@ trap restore EXIT
 trap 'exit 1' INT TERM HUP
 stop
 activate "$target"
-if test "$action" = deploy; then
+if test "$action" = deploy || test "$action" = budget; then
     (
         while :; do
             used=$(cat "$card/mem_info_vram_used")
@@ -302,6 +332,12 @@ if test "$action" = deploy; then
           die "Cold prefill did not meet 90 seconds\n" if $.==1 && $t->{prompt_ms}>=90000 && $ENV{ROLLOUT_DECODER} ne "swift"' results.jsonl
 elif test "$initial" != "$qwen"; then
     idle && load_alias "$initial" && wait_worker "$next" "$initial" || exit 1
+fi
+if test "$action" = budget; then
+    kill -0 "$sampler"
+    stop_task "$sampler"; sampler=
+    test ! -e "$d/abort"
+    awk 'NF!=2 || $1<536870912 || $2<4194304 {bad=1} END{exit (bad || !NR)}' "$d/resources"
 fi
 cmp -s "$conf" "$target"
 idle && worker "$next" "$loaded" && idle || exit 1

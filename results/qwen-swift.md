@@ -1,6 +1,6 @@
 # Compare Swift and the original Qwen4-35B-A3B
 
-At the default thinking budget of 768 tokens, I measured 16% less time for the short tasks on Swift. Both models passed 7 of 14 cases. Swift passed more of the Lisp tests and fewer of the exact tool continuations. I found no clear advantage in accuracy.
+At the original thinking budget of 768 tokens, I measured 16% less time for the short tasks on Swift. Both models passed 7 of 14 cases. Swift passed more of the Lisp tests and fewer of the exact tool continuations. I found no clear advantage in accuracy.
 
 ## Cold prefill and cache reuse
 
@@ -43,7 +43,7 @@ Run the scorer on an isolated Linux test machine. I used Bubblewrap and SBCL 2.6
 
 ## Deploy Swift
 
-I switched `artix/qwen4-35b-a3b` to Swift GSQ-RCO IQ2_S and kept the default thinking budget of 768 tokens. I kept the original weights and profile for [rollback](../SETUP.md#switch-the-qwen-alias-to-swift).
+I switched `artix/qwen4-35b-a3b` to Swift GSQ-RCO IQ2_S. I measured the times below at the initial budget of 768 thinking tokens per request. I kept the original weights and profile for [rollback](../SETUP.md#switch-the-qwen-alias-to-swift).
 
 | Live request | New tokens | Engine prefill (s) | HTTP (s) |
 | --- | ---: | ---: | ---: |
@@ -56,3 +56,7 @@ I switched `artix/qwen4-35b-a3b` to Swift GSQ-RCO IQ2_S and kept the default thi
 I verified that A1 had zero cached tokens. All four retrieval answers, the count and the ticket round trip were correct. Inkling and Majorana also passed cold retrieval at 32k tokens and the ticket round trip. The lowest samples were 963.141 MiB of free VRAM and 4.722 GiB of available RAM.
 
 After releasing the GPU lock, I verified the Swift weights, the mapped libraries, the worker settings and the WireGuard listener. Qwen was the only loaded model and was idle.
+
+## Raise the thinking budget
+
+I doubled the default thinking budget for `artix/qwen4-35b-a3b` from 768 to 1,536 tokens per request. I verified `--reasoning-budget 1536` on the running Swift worker. I kept the budget at 512 tokens for Inkling and Majorana.

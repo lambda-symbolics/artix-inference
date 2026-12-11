@@ -146,10 +146,13 @@ Reserve the service and set `LLAMA_URL` to the WireGuard origin. Run these comma
 ```sh
 sh deploy-qwen-reuse.sh swift-preflight /absolute/path/to/A.json /absolute/path/to/B.json
 sh deploy-qwen-reuse.sh swift-deploy /absolute/path/to/A.json /absolute/path/to/B.json
+sh deploy-qwen-reuse.sh swift-budget
 sh deploy-qwen-reuse.sh swift-verify
 ```
 
 During preflight, both shard hashes are checked before the Swift preset and router profile are installed. During deployment, all three aliases are tested. For Swift, I record cold prefill time without rolling back for latency alone. The memory limits and exact answer checks apply to both decoders.
+
+I tested the initial Swift deployment at 768 thinking tokens per request. If you already run that profile, start at `swift-budget` to raise the default to 1,536. This step restarts the service and clears the prompt cache. Use `swift-verify` to check the active profile and worker without a restart.
 
 To restore the original paired Qwen decoder, reserve the service and run `sh deploy-qwen-reuse.sh swift-rollback`. Check the restored worker with `sh deploy-qwen-reuse.sh verify`. Either switch clears the prompt cache.
 
