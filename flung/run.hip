@@ -375,6 +375,11 @@ struct Engine {
         transpose_heads<<<m*D/Threads, Threads>>>(context.data, y.data, m);
     }
 
+    template<int P> void project(const H *src, Matrix w, H *dst, int m, int n, int k) {
+        if (m <= 32) launch<P,2,4>(src, w, dst, m, n, k);
+        else if (n == D || m <= 64) launch<P,4,4>(src, w, dst, m, n, k);
+        else launch<P>(src, w, dst, m, n, k);
+    }
     template<int P> void forward(Cache &cache, int start, int m, int step, uint32_t seed) {
         float dt = .99f / steps;
         float sigma = 1 - (1 - 5*dt) * (step-1)*dt;
@@ -385,18 +390,18 @@ struct Engine {
             const Layer &l = layers[i];
             const H *a = l.attn + step*3*D, *b = l.mlp + step*3*D;
             norm<<<m, Threads>>>(x.data, y.data, branch.data, gate, a);
-            launch<P>(y, l.qkv, wide, m, 3*D, D);
+            project<P>(y, l.qkv, wide, m, 3*D, D);
             H *key = cache.kv.data + 2ul*i*cache.capacity*D;
             H *value = key + cache.capacity*D;
             prepare<<<m*Heads, 32>>>(wide.data, query.data, key, value, l.scale,
                                       start, start+cache.pad, cache.capacity, m);
             if (!step && i == L-1) return;
             attend(cache, key, value, m, start+m);
-            launch<P,4,4>(y, l.proj, branch, m, D, D);
+            project<P>(y, l.proj, branch, m, D, D);
             norm<<<m, Threads>>>(x.data, y.data, branch.data, a+2*D, b);
-            launch<P>(y, l.up, wide, m, 2*M, D);
+            project<P>(y, l.up, wide, m, 2*M, D);
             swiglu<<<m*M/128, 128>>>(wide.data, inner.data);
-            launch<P,4,4>(inner, l.down, branch, m, D, M);
+            project<P>(inner, l.down, branch, m, D, M);
             gate = b+2*D;
         }
         norm<<<m, Threads>>>(x.data, y.data, branch.data, gate, nullptr);
