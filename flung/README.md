@@ -44,7 +44,7 @@ python cli.py "$data/tokenizer.json" 'What is 17 + 25?' > "$data/requests"
 "$data/flung" "$data/fine.bin" "$data/requests" | python cli.py "$data/tokenizer.json" --decode
 ```
 
-For each line, supply the plane count, reply budget, unsigned 32-bit seed and prompt IDs, separated by spaces. Limit prompt plus reply to 16,384 tokens. Use `--planes 2` in the tokenizer only for a two-plane file. Set `--budget 32` for very short answers. This changes the block length and can change the answer. Send multiple lines in one invocation to amortize the model load. Read reply IDs from stdout and timings from stderr.
+For each line, supply the plane count, reply budget, unsigned 32-bit seed and prompt IDs, separated by spaces. The default limit for prompt plus reply is 16,384 tokens. Use `--planes 2` in the tokenizer only for a two-plane file. Set `--budget 32` for very short answers. This changes the block length and can change the answer. Send multiple lines in one invocation to amortize the model load. Read reply IDs from stdout and timings from stderr.
 
 ## How the fit works
 
@@ -211,3 +211,93 @@ python verify.py "$data/fine.bin" "$data/probes" --trace "$data/trace"
 ```
 
 I compared HIP logits against a PyTorch pass on the unpacked weights and the same noise. All 128 top predictions matched for each of the five runs. Relative L2 error ranged from 0.00296 to 0.00406 for logits and from 0.0000178 to 0.0000216 for the embedding expectation computed from the HIP logits. This checks one step, not a whole trajectory. Use the default FP32 residuals. I saw overflow at layer 25 in the two-plane check with `--half`.
+
+## Recall in long prompts
+
+I put a fact about the color of a lantern at the start, middle or end of a synthetic weather log. I asked for the color in one word. The prompt lengths include the question and the chat template. I used `fine.bin` on the RX 7800 XT, seed 1973 and a budget of 128 positions. I excluded one warmup request per run.
+
+```sh
+python context.py "$data/tokenizer.json" 128 1024 4096 8192 16256 > "$data/logs"
+FLUNG_CONTEXT=ntk4 "$data/flung" "$data/fine.bin" "$data/logs" > "$data/colors"
+python context.py "$data/tokenizer.json" 128 1024 4096 8192 16256 --score < "$data/colors"
+```
+
+Unset `FLUNG_CONTEXT` for the baseline. For experiments, separate the options by commas. Choose at most one of `ntk4` and `linear4`.
+
+- `ntk4`: Multiply the RoPE base by 4 raised to the power 32/31. This divides the lowest frequency by four and preserves the highest frequency.
+- `linear4`: Divide all RoPE positions by four instead.
+- `q8`: Store each key and value as 64 signed bytes and one FP32 scale. Expand one layer at a time for rocBLAS.
+- `ring`: Keep the first block and up to 896 recent positions. For a full block, that covers the active block and six preceding blocks. Use the original positions for RoPE. In this mode you can supply up to 176,128 tokens for the prompt and reply combined through the ID interface.
+
+I counted a one-word answer as exact after ignoring case, surrounding whitespace and trailing periods or exclamation marks. The `present` column also counts longer replies that contain the word. The last column of the scoring output is the largest count of any one token in the reply.
+
+Here are the exact counts out of three. Both times are means in seconds at 16,256 prompt tokens. Decode time includes all denoising steps up to early exit or the limit of 32 steps.
+
+| Option | 128 | 1,024 | 4,096 | 8,192 | 16,256 | Prefill | Decode |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Default | 3 | 3 | 3 | 1 | 0 | 10.93 | 1.87 |
+| `ntk4` | 3 | 3 | 1 | 3 | 1 | 10.92 | 1.54 |
+| `linear4` | 0 | 0 | 0 | 0 | 0 | 10.96 | 6.36 |
+| `q8` | 3 | 3 | 3 | 1 | 0 | 12.53 | 2.18 |
+| `ring` | 3 | 3 | 1 | 1 | 1 | 5.04 | 0.27 |
+
+At 4,096 tokens, all three replies under `ntk4` contained the right word. At 16,256 tokens, I only got an exact answer at the last position under `ntk4` or `ring`. At that length, one reply under each of the default and `q8` settings contained the right word.
+
+For 16,384 slots I allocated 7,616 MiB for FP16 keys and values. For Q8 I allocated 4,046 MiB for the compressed data and 224 MiB for expansion. Both runs needed 224 MiB for attention scores. I sampled free VRAM every 200 ms. The most frequent readings rounded to the nearest MiB were 2,009 for FP16 and 5,301 for Q8.
+
+### Rotate the colors at 8,192 tokens
+
+In the first sweep I used a different color for each position. To separate color from position, I used `--rotation` values 0 through 5 in both preparation and scoring. I tested the same 18 prompts under both settings. These counts include the three original cases. Times are means in seconds.
+
+| Option | First | Middle | Last | Exact | Prefill | Decode |
+|---|---:|---:|---:|---:|---:|---:|
+| Default | 0/6 | 0/6 | 6/6 | 6/18 | 3.70 | 0.66 |
+| `ntk4` | 3/6 | 6/6 | 6/6 | 15/18 | 3.70 | 0.74 |
+
+I got nine more answers right under `ntk4`. All three errors under `ntk4` were at the first position. The counts for word presence matched the exact counts.
+
+### Prompts of 172,016 tokens
+
+```sh
+python context.py "$data/tokenizer.json" 172016 > "$data/long"
+FLUNG_CONTEXT=ring,ntk4,q8 "$data/flung" "$data/fine.bin" "$data/long" > "$data/colors"
+python context.py "$data/tokenizer.json" 172016 --score < "$data/colors"
+```
+
+I processed every token at a mean rate of 3,226 tokens/s. Prefill took 53.33 s on average. Decode took another 0.34 s. I only got the last color right. I got the same result at 8,192 and 16,256 tokens under these combined settings.
+
+The first block had 112 tokens. I kept that block and reused the other 896 slots in a ring. The compressed keys and values occupied 248.92 MiB. I used another 13.78 MiB each for expansion and scores. The most frequent reading of free VRAM was 9,517 MiB.
+
+The first fact was visible throughout the run. The middle fact was about 86,000 tokens before the question. Apart from the first block, each layer had access to the active block and six preceding blocks. Even across 34 layers, the maximum reach was 26,112 positions before the active block.
+
+### Select passages before inference
+
+I used the default decoder for this comparison. I shortened each 172,016-token prompt to 1,008 tokens on the CPU. I kept the first block and the last two blocks. I chose five more blocks in two ways:
+
+- For truncation I took the five most recent blocks that were left.
+- For lexical selection I took the five blocks that shared the most tokens by weight with the question. I counted each distinct match once per block. For a token in `n` of the `N` candidate blocks, I used the weight `log((N + 1) / n)`. I broke ties in favor of earlier blocks.
+
+I put the blocks in source order and numbered the positions from scratch. I used the last 20 token IDs as the query. I checked that these IDs were identical across all requests. They covered the question and the chat delimiters.
+
+```sh
+unset FLUNG_CONTEXT
+python context.py "$data/tokenizer.json" 172016 --rotation 0 --decoys > "$data/long"
+python select_blocks.py < "$data/long" > "$data/short"
+"$data/flung" "$data/fine.bin" "$data/short" > "$data/colors"
+python context.py "$data/tokenizer.json" 172016 --rotation 0 --decoys --score < "$data/colors"
+```
+
+For truncation, pass `--truncate` to `select_blocks.py`. For plain logs, omit `--decoys` from both calls to `context.py`. I used rotations 0 through 5 to test all six colors at each position. In the logs that had decoys, I added a fact about a lantern elsewhere or a flag in the tower after every 17 weather reports.
+
+Each count is the number of exact answers out of six. I got the same counts for word presence. Times are means in milliseconds for the 1,008 tokens that I sent to the GPU.
+
+| Log | Method | First | Middle | Last | Prefill | Decode |
+|---|---|---:|---:|---:|---:|---:|
+| Plain | Truncation | 6 | 0 | 6 | 282 | 253 |
+| Plain | Lexical | 6 | 6 | 6 | 282 | 249 |
+| Decoys | Truncation | 6 | 0 | 6 | 283 | 228 |
+| Decoys | Lexical | 4 | 6 | 6 | 283 | 258 |
+
+I checked the text of the shortened prompts. After truncation all 12 middle facts were missing. After lexical selection all 36 facts were present. Both wrong answers were for facts in the first block of logs that had decoys.
+
+Lexical selection took 4.55 ms on average for plain logs and 7.39 ms for logs that had decoys. I excluded tokenization and I/O. I asked the same question about the same tower in every log. The six colors are variations on the same task.
