@@ -230,6 +230,7 @@ Unset `FLUNG_CONTEXT` for the baseline. For experiments, separate the options by
 - `linear4`: Divide all RoPE positions by four instead.
 - `q8`: Store each key and value as 64 signed bytes and one FP32 scale. Expand one layer at a time for rocBLAS.
 - `ring`: Keep the first block and up to 896 recent positions. For a full block, that covers the active block and six preceding blocks. Use the original positions for RoPE. In this mode you can supply up to 176,128 tokens for the prompt and reply combined through the ID interface.
+- `prune`: With `ring`, skip prefill work that cannot affect the final ring or the saved span. Use the same token IDs, positions and cache slots as for the full pass.
 
 I counted a one-word answer as exact after ignoring case, surrounding whitespace and trailing periods or exclamation marks. The `present` column also counts longer replies that contain the word. The last column of the scoring output is the largest count of any one token in the reply.
 
@@ -445,3 +446,11 @@ done
 For the second set of questions, add `--followup` to both `run_probe` and `probe`. With `--guide`, check the offset in the log against the line search at scoring time. To try the full prompt without retrieval, omit `recall` from `FLUNG_CONTEXT` and run the first comparison without `--guide`.
 
 Use `closed` for the question alone and `oracle` for the passage around the known answer. Use `snippet` for the line search. In `snippet` and in `full` with `--log`, a 1 in the `evidence` column means that the entire reference fragment was in the retrieved text.
+
+## Skip layers during ring prefill
+
+Add `prune` to `FLUNG_CONTEXT` when you use `ring`. I compute all 34 layers for the first block, the last seven blocks and any block that overlaps the saved span. The span can cross a block boundary.
+
+Each block attends to itself, the previous six blocks and the first block. To supply keys and values at layer 34, I need the attention output from layer 33. So I can stop at layer 33 for the six blocks before a group that needs all 34 layers. I can stop at layer 32 for the six before those, and so on. If two groups need the same block, I use the greater depth. At depth zero I skip the block. At the last required layer I save the keys and values and skip attention and the feed-forward network.
+
+I also kept up to four scores per thread in registers for softmax rows of up to 1,024 entries. That covers the entire ring. I computed each exponential once instead of twice for rows of 513 to 1,024 entries.

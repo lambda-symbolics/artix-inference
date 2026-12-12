@@ -21,7 +21,7 @@ constexpr int Threads = 256;
 
 struct ContextOptions {
     bool sparse = false, q8 = false;
-    bool recall = false, rebase = false;
+    bool recall = false, rebase = false, prune = false;
     float position_scale = 1, log_theta = 13.28771238f;
 
     ContextOptions() {
@@ -35,6 +35,7 @@ struct ContextOptions {
             else if (option == "q8") q8 = true;
             else if (option == "recall") recall = true;
             else if (option == "rebase") rebase = true;
+            else if (option == "prune") prune = true;
             else if (!scaled && option == "linear4") {
                 position_scale = .25f;
                 scaled = true;
@@ -45,6 +46,7 @@ struct ContextOptions {
         }
         if ((recall || rebase) && !(sparse && q8))
             throw std::runtime_error("Use ring,q8 for recall or rebase");
+        if (prune && !sparse) throw std::runtime_error("Use ring for prune");
     }
 
     int limit() const { return sparse ? 176128 : Limit; }
@@ -523,10 +525,23 @@ struct Cache {
         return start < capacity ? start : first + (start-first)%Recent;
     }
 
+    // A block can affect the next six blocks through one attention layer.
+    // Keep every layer of the first block, the saved span and the final ring.
+    int prefill_depth(int start, int length) const {
+        if (start == 0) return L;
+        int distance = length - Recent - start;
+        if (start < saved + T && saved >= 0) {
+            int block = first + (saved - first) / T * T;
+            distance = std::min(distance, block - start);
+        }
+        if (distance <= 0) return L;
+        constexpr int reach = Recent - T;
+        return std::max(0, L - (distance + reach - 1) / reach);
+    }
     void roundtrip(H *key, int layer, int offset, int m, int n) {
         Q8Head *store = packed.data + 2ul*layer*capacity*Heads;
         compress<<<dim3(m, 2*Heads), 32>>>(key, store, offset, capacity);
-        expand<<<dim3(n, 2*Heads), 32>>>(store, key, capacity);
+        if (n) expand<<<dim3(n, 2*Heads), 32>>>(store, key, capacity);
     }
 
     // Copy all layers and both K and V as rows of heads. The spare block is
@@ -698,7 +713,7 @@ struct Engine {
         else launch<P>(src, w, dst, m, n, k);
     }
     template<int P> void forward(Cache &cache, int start, int m, int step, uint32_t seed,
-                                 int rebase_length = 0) {
+                                 int rebase_length = 0, int depth = L) {
         if (profiling && step == 3 && m == T && start < T*2) profile.start();
         float dt = .99f / steps;
         float sigma = 1 - (1 - 5*dt) * (step-1)*dt;
@@ -721,8 +736,9 @@ struct Engine {
             prepare<<<m*Heads, 32>>>(wide.data, query.data, key, value, l.scale,
                                      offset, start+cache.pad, cache.capacity, m, full ? parts.data : nullptr,
                                      options.position_scale, options.log_theta);
-            if (options.q8) cache.roundtrip(key, i, offset, m, width);
-            if (!step && i == L-1) return;
+            bool done = !step && i + 1 == depth;
+            if (options.q8) cache.roundtrip(key, i, offset, m, done ? 0 : width);
+            if (done) return;
             if (rebase_length) cache.rephase(key, rebase_length, options);
             attend(cache, key, value, m, width);
             profile.mark(StepProfile::attention);
@@ -785,13 +801,18 @@ struct Engine {
             std::fprintf(stderr, "recall_start=%d rebase_length=%d\n", cache.saved, rebase);
         for (int start = 0; start < length;) {
             int m = start == 0 ? T-cache.pad : T;
+            int depth = options.prune ? cache.prefill_depth(start, length) : L;
+            if (!depth) {
+                start += m;
+                continue;
+            }
             check(hipMemcpy(ids, prompt.data()+start, m*sizeof(int), hipMemcpyHostToDevice));
             bool last = start+m == length;
             if (last && cache.saved >= 0) {
                 int target = cache.slot(length-Cache::Recent+T);
                 cache.copy_block(cache.packed.data+target, cache.capacity, spare.data, T, T);
             }
-            forward<P>(cache, start, m, 0, 0, last ? rebase : 0);
+            forward<P>(cache, start, m, 0, 0, last ? rebase : 0, depth);
             if (cache.saved >= 0) cache.save_overlap(spare.data, start, m);
             start += m;
         }
