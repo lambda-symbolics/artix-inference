@@ -52,14 +52,20 @@ __device__ int packed_index(int i, int width) {
 // Combine the previous gated residual, layer normalization and next modulation.
 // The residual can exceed 200,000 at layer 25. Store it in FP32.
 __global__ void norm(float *x, H *out, const H *branch, const H *gate, const H *mod,
-                     bool packed = false) {
+                     bool packed = false, const float *parts = nullptr) {
     int base = blockIdx.x * D + threadIdx.x;
     float r[D / Threads];
     float sum = 0;
     #pragma unroll
     for (int j = 0; j < D / Threads; ++j) {
         int i = base + j * Threads;
-        float v = gate ? x[i] + float(branch[i]) * float(gate[i % D]) : float(branch[i]);
+        H value;
+        if (parts) {
+            float total = parts[i];
+            for (int p = 1; p < 4; ++p) total += parts[p*T*D+i];
+            value = H(.5f * total);
+        } else value = branch[i];
+        float v = gate ? x[i] + float(value) * float(gate[i % D]) : float(value);
         r[j] = v;
         sum += v;
         x[i] = v;
@@ -497,7 +503,7 @@ struct Engine {
         if constexpr (P == 4) {
             if (m == T) {
                 auto tile = reinterpret_cast<const H16 *>(src);
-                if (n == D) project_packed<4>(tile, w, dst, T, n, k, parts);
+                if (n == D) project_packed<4,4,2,false>(tile, w, dst, T, n, k, parts);
                 else if (n == 3*D) project_packed<2,4,2,false>(tile, w, dst, T, n, k, parts);
                 else project_packed<1>(tile, w, dst, T, n, k, nullptr);
                 return;
@@ -523,10 +529,11 @@ struct Engine {
         profile.mark(StepProfile::input);
         const H *gate = nullptr;
         bool full = P == 4 && m == T;
+        const float *partial_branch = full ? parts.data : nullptr;
         for (int i = 0; i < L; ++i) {
             const Layer &l = layers[i];
             const H *a = l.attn + step*3*D, *b = l.mlp + step*3*D;
-            norm<<<m, Threads>>>(x.data, y.data, branch.data, gate, a, full);
+            norm<<<m, Threads>>>(x.data, y.data, branch.data, gate, a, full, gate ? partial_branch : nullptr);
             profile.mark(StepProfile::other);
             project<P>(y, l.qkv, wide, m, 3*D, D);
             profile.mark(StepProfile::qkv);
@@ -539,7 +546,7 @@ struct Engine {
             profile.mark(StepProfile::attention);
             project<P>(y, l.proj, branch, m, D, D);
             profile.mark(StepProfile::proj);
-            norm<<<m, Threads>>>(x.data, y.data, branch.data, a+2*D, b, full);
+            norm<<<m, Threads>>>(x.data, y.data, branch.data, a+2*D, b, full, partial_branch);
             profile.mark(StepProfile::other);
             project<P>(y, l.up, wide, m, 2*M, D);
             profile.mark(StepProfile::up);
@@ -548,7 +555,7 @@ struct Engine {
             profile.mark(StepProfile::down);
             gate = b+2*D;
         }
-        norm<<<m, Threads>>>(x.data, y.data, branch.data, gate, nullptr);
+        norm<<<m, Threads>>>(x.data, y.data, branch.data, gate, nullptr, false, partial_branch);
         norm<<<m, Threads>>>(x.data, branch.data, y.data, nullptr, nullptr);
         dense(m, V, D, branch, output, out_bias, logits);
         profile.mark(StepProfile::head);
