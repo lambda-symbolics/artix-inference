@@ -1,0 +1,99 @@
+# FLUNG 8B on the Radeon RX 7800 XT
+
+This is an experimental HIP decoder for [FLUNG 8B](https://huggingface.co/black-forest-labs/flung-8b). It accepts token IDs and produces one reply per request. You need HIP and rocBLAS for inference. You only need PyTorch for conversion and numerical checks.
+
+The 34 transformer blocks have ternary QKV, attention output, SwiGLU input and SwiGLU output matrices. Each coefficient is zero or the positive or negative group scale. There are two bits per trit and one FP16 scale per group. With 16 weights per group this costs 3 bits per weight. With four it costs 6. These figures exclude the FP16 embedding table, input projection, vocabulary head, normalization scales and time tables. The optional second plane is an additive correction, so the sum is **not ternary**.
+
+## Convert the checkpoint
+
+Black Forest Labs licenses the weights under [CC BY-NC 4.0](https://creativecommons.org/licenses/by-nc/4.0/). The calibration data is [Databricks Dolly 15k](https://huggingface.co/datasets/databricks/databricks-dolly-15k) (CC BY-SA 3.0). Download both separately. Keep the converted weights and traces outside this checkout.
+
+Run the following commands from `flung/`. I used Python 3.12, PyTorch 2.11.0+cu128, NumPy 2.5.5, tokenizers 0.23.3 and safetensors 0.8.0 on an 8 GiB CUDA GPU. The converter reads one layer at a time.
+
+```sh
+export data=$HOME/flung-data
+mkdir -p "$data"
+rev=38e2406e4850e04e78f2032a7ad4c07e57ce81fe
+hf download black-forest-labs/flung-8b model.safetensors tokenizer.json --revision "$rev" --local-dir "$data"
+rev=bdd27f4d94b9c1f951818a7da7fd7aeea5dbff1a
+curl -fL "https://huggingface.co/datasets/databricks/databricks-dolly-15k/resolve/$rev/databricks-dolly-15k.jsonl" -o "$data/dolly.jsonl"
+export OMP_NUM_THREADS=4 PYTORCH_ALLOC_CONF=expandable_segments:True
+python fit.py
+python convert.py "$data" "$data/fine.bin" --group 4 --steps 32 --damping .35 --iterations 24
+```
+
+For the smaller format use `--group 16` instead of `--group 4`. To reproduce the residual comparison, run `python convert.py "$data" "$data/first.bin" --planes 2` with the defaults for all other options. Select either the first plane or both at inference. The whole file occupies device memory in either case.
+
+The time tables depend on the grid. To compare grids on **identical** projection weights, compute a new table on the conversion machine. Run the second command wherever the packed model resides. It requires only the Python standard library.
+
+```sh
+python retime.py "$data" "$data/grid64" --steps 64
+python retime.py "$data/fine.bin" "$data/fine64.bin" --tables "$data/grid64"
+```
+
+## Build and run
+
+On the AMD machine, set `data` to the directory containing the model and tokenizer. Select the gfx1101 GPU and make sure it has room for the model, scratch buffers and KV cache. The cache costs 487,424 bytes per token of prompt and reply capacity. Use a smaller budget if the entire context will not fit.
+
+```sh
+export PATH=/opt/rocm/bin:$PATH LD_LIBRARY_PATH=/opt/rocm/lib
+hipcc --offload-arch=gfx1101 -std=c++17 -O3 check.hip -o "$data/check"
+hipcc --offload-arch=gfx1101 -std=c++17 -O3 run.hip -lrocblas -o "$data/flung"
+"$data/check"
+python cli.py "$data/tokenizer.json" 'What is 17 + 25?' > "$data/requests"
+"$data/flung" "$data/fine.bin" "$data/requests" | python cli.py "$data/tokenizer.json" --decode
+```
+
+For each line, supply the plane count, reply budget, unsigned 32-bit seed and prompt IDs, separated by spaces. Limit prompt plus reply to 16,384 tokens. Use `--planes 2` in the tokenizer only for a two-plane file. Set `--budget 32` for very short answers. This changes the block length and can change the answer. Send multiple lines in one invocation to amortize the model load. Read reply IDs from stdout and timings from stderr.
+
+## How the fit works
+
+For each group, sort the magnitudes. For each possible number of nonzeros, square the sum of the largest magnitudes and divide by their count. Choose the largest score and use the mean of those magnitudes as the scale. This minimizes squared weight error before rounding. Next, hold the trits fixed and fit all scales of each output row jointly by preconditioned conjugate gradients. The objective is squared projection error on calibration activations plus a ridge penalty on the weight error.
+
+I used the final 256 tokens of each of the first 80 eligible Dolly records. I fit the scales on 64 records and evaluated the next 16. Each example had a clean prefix and a noisy 128-token suffix. I sampled eight points on a 32-step grid and used synthetic hints. The table covers 2,048 suffix positions. Cross-entropy and teacher-to-student KL are in nats. Agreement is the fraction of top predictions identical to the BF16 teacher. These are denoising measurements, not perplexity or chat accuracy.
+
+| Projection weights | Cross-entropy | Agreement | KL |
+|---|---:|---:|---:|
+| Teacher | 4.975 | 100% | 0 |
+| Group 16, nearest | 5.424 | 39.3% | 1.750 |
+| Group 16, fitted | 6.192 | 61.0% | 1.363 |
+| Group 4, nearest | 4.735 | 64.5% | 0.669 |
+| Group 4, fitted | 5.265 | 71.3% | 0.413 |
+| Group 16, two fitted planes | 5.056 | 77.7% | 0.321 |
+
+After fitting, agreement was higher and KL was lower for both group sizes. Cross-entropy was worse in both cases. I used 16 iterations and damping 0.1 for group 16, and 24 iterations and damping 0.35 for group 4. I did not isolate the effect of group size.
+
+## Speed and quality on the RX 7800 XT
+
+I used ROCm 10.2.0 and ran one request at a time. Both 32-step files were 6,220,394,768 bytes. For the other schedules I replaced only the time tables. I asked for a story about a lost dog three times per configuration. Each prompt had 25 tokens. I allowed two blocks of 128 tokens per reply. The seeds were 1973, 100 and 200, in that order.
+
+| Projections | Steps per block | Reply lengths | Reply tokens/s | Positions/s | Prefill, 1,058 tokens |
+|---|---:|---|---|---|---:|
+| Group 4, ternary | 16 | 233, 247, 130 | 140.30, 148.56, 78.21 | 153.97 to 154.15 | 400.46 ms |
+| Group 4, ternary | 32 | 245, 250, 255 | 74.60, 76.30, 77.58 | 77.89 to 78.13 | 400.66 ms |
+| Group 4, ternary | 64 | 255, 253, 255 | 40.68, 39.29, 41.17 | 39.76 to 41.33 | 421.80 ms |
+| Group 16, two planes | 16 | 249, 256, 143 | 147.76, 152.18, 84.81 | 151.83 to 152.18 | 406.29 ms |
+| Group 16, two planes | 32 | 253, 254, 256 | 76.21, 76.37, 77.10 | 76.97 to 77.11 | 403.53 ms |
+
+I timed decoding after prefill. I counted each position once per block, even after the end marker. For reply tokens/s I counted only the tokens before that marker. Neither rate includes model loading, cache allocation or tokenization. I measured prefill separately on a repetitive prompt. The 32-step ternary prefill took 19.26 ms for the 20-token capital question and 400.66 ms for the long prompt (2,641 tokens/s).
+
+At 16 steps, parts of the stories degenerated into punctuation in both formats. At 32 steps the English was more readable, though details changed within a story. At 64 steps the ternary stories still had similar openings. I did not run these prompts on the original checkpoint, so I cannot attribute those failures to quantization alone.
+
+For short replies, decoding can finish early after four consecutive steps without a change in token IDs. At 32 steps the ternary answers included Paris, 42 and all ten even numbers. I got a full sentence instead of just the city. With two planes I got just the city. In that run I cut the reply budget from 128 to 32. The time to decode Paris fell from 345 to 170 ms and the time for 42 fell from 295 to 122 ms. The list of even numbers was cut short.
+
+## Reproduce the probes
+
+```sh
+python probes.py --tokenizer "$data/tokenizer.json" > "$data/probes"
+FLUNG_TRACE="$data/trace" "$data/flung" "$data/fine.bin" "$data/probes" > "$data/replies"
+python probes.py --repetitions < "$data/replies"
+python cli.py "$data/tokenizer.json" --decode < "$data/replies"
+```
+
+Exclude the first request from timings. Only the first denoising step of this warmup is saved in the trace. To test both planes, add `--planes 2` to the first command and use `first.bin` in place of `fine.bin`. For the numerical check, copy the trace and requests to the conversion machine and use the same packed model:
+
+```sh
+python verify.py "$data/fine.bin" "$data/probes" --trace "$data/trace"
+```
+
+I compared HIP logits against a PyTorch pass on the unpacked weights and the same noise. All 128 top predictions matched for each of the five runs. Relative L2 error ranged from 0.00296 to 0.00406 for logits and from 0.0000178 to 0.0000216 for the embedding expectation computed from the HIP logits. This checks one step, not a whole trajectory. Use the default FP32 residuals. I saw overflow at layer 25 in the two-plane check with `--half`.
