@@ -56,6 +56,50 @@ Use `--temperature 0.5` to change the temperature during denoising. The default 
 
 At each step I divide the logits by the temperature before I compute the probabilities. I use the top 90% of the probability mass to estimate the clean embedding for the next step. For the reply I use the token IDs that have the highest logits.
 
+## Watch the text emerge
+
+Use SBCL in a UTF-8 terminal. Put [Clinedi](https://github.com/lambda-symbolics/clinedi) (`3379d5c`), `yason` and their dependencies on the ASDF source path. Run `sbcl --script watch-test.lisp` to check the viewer without a GPU.
+
+For live prompts, set `FLUNG_BACKEND` to the path of an executable. Pass the step limit as the only argument. Read one request from standard input. Write the guesses and reply to standard output. For example, on a dedicated Linux GPU, save this script as `$data/watch-local`:
+
+```sh
+#!/bin/sh
+set -eu
+case "$1" in
+  16) model=fine16.bin ;;
+  32) model=fine.bin ;;
+  64) model=fine64.bin ;;
+  *) exit 2 ;;
+esac
+export FLUNG_STEPS=1
+exec "$data/flung" "$data/$model" /dev/stdin
+```
+
+Start at 32 steps if you only have `fine.bin`. For the other grids, prepare the corresponding files as described above. Run these commands from `flung/`:
+
+```sh
+export data=$HOME/flung-data
+chmod +x "$data/watch-local"
+export FLUNG_BACKEND="$data/watch-local" FLUNG_TOKENIZER="$data/tokenizer.json"
+sbcl --script watch-main.lisp
+```
+
+Enter a prompt for an independent reply. The guesses for the current block appear in cyan. Each mark above the text corresponds to a token position. Yellow means new or changed. Green means unchanged. Dots mark possible ends of the reply. A block ends after four consecutive steps without a change or at the step limit.
+
+- Type `/help` to see the settings and `/quit` to exit.
+- Type `/replay` to inspect the last live reply from memory.
+- Press Space to pause or resume playback. Press Left or Right to move one step. Press `q` to see the final reply.
+
+To record a reply for `/demo`, copy one encoded request from `$data/requests` to `$data/demo-request`. Replace the fields before the first prompt ID with `1 256 1973 :32 ^0.3`. Use the 64-step model to record the guesses. For playback, you only need the recording and the tokenizer.
+
+```sh
+export FLUNG_DEMO="$data/demo.steps"
+"$FLUNG_BACKEND" 64 < "$data/demo-request" > "$FLUNG_DEMO"
+sbcl --script watch-main.lisp --demo
+```
+
+Set `FLUNG_STEPS=1` to print `step OFFSET STEP ID ...` after each denoising step. `OFFSET` is the number of tokens in earlier blocks. `STEP` starts at one in each block. The final line contains the reply IDs and may be empty. Only trim the reply at the first end marker (151645) on the last step of a block.
+
 ## How the fit works
 
 For each group, sort the magnitudes. For each possible number of nonzeros, square the sum of the largest magnitudes and divide by their count. Choose the largest score and use the mean of those magnitudes as the scale. This minimizes squared weight error before rounding. Next, hold the trits fixed and fit all scales of each output row jointly by preconditioned conjugate gradients. The objective is squared projection error on calibration activations plus a ridge penalty on the weight error.
