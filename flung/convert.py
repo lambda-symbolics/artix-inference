@@ -95,10 +95,10 @@ def attention(qkv, norm):
 
 
 def block(x, index, mods, norm, project):
-    """Compute one transformer block with the supplied projection function."""
+    """Apply one block with a modulation index per 128-token group or per token."""
     for i, mod in enumerate(mods):
         shift, scale, gate = mod[index].unbind(2)
-        y = F.layer_norm(x, (D,), eps=1e-6).unflatten(1, (2, 128))
+        y = F.layer_norm(x, (D,), eps=1e-6).unflatten(1, (index.size(1), -1))
         y = ((1 + scale.unsqueeze(2)) * y + shift.unsqueeze(2)).flatten(1, 2)
         u = project(2 * i, y)
         if i == 0:
@@ -106,7 +106,8 @@ def block(x, index, mods, norm, project):
         else:
             a, b = u.chunk(2, -1)
             z = F.silu(a) * b
-        x = x + (gate.unsqueeze(2) * project(2 * i + 1, z).unflatten(1, (2, 128))).flatten(1, 2)
+        update = project(2 * i + 1, z).unflatten(1, (index.size(1), -1))
+        x = x + (gate.unsqueeze(2) * update).flatten(1, 2)
     return x
 
 

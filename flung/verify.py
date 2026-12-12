@@ -27,8 +27,8 @@ def verify(args):
     """Run a full clean block and the first denoising step in one masked pass."""
     with open(args.request) as f:
         planes, budget, seed, *ids = map(int, f.readline().split())
-    if len(ids) != 128 or budget != 128:
-        raise ValueError('Use 128 prompt tokens and a budget of 128')
+    if len(ids) != 128 or not 1 <= budget <= 128:
+        raise ValueError('Use 128 prompt tokens and a reply budget from 1 to 128')
     src = open(args.model, 'rb')
     magic, steps, stored = struct.unpack('<8sII', src.read(16))
     scales = 4 if magic == b'FLUNG04\0' else 1
@@ -56,10 +56,12 @@ def verify(args):
     src.seek(-V*D*2, 2)
     table = read(V, D)
     clean = table[ids]
-    h = torch.cat([clean, torch.zeros_like(clean)])
-    state = torch.cat([clean, noise(seed).half()])
+    h = torch.cat([clean, torch.zeros_like(clean[:budget])])
+    state = torch.cat([clean, noise(seed)[:budget].half()])
     x = F.linear(torch.cat([state, h], 1), input_w, input_b)[None]
     index = torch.tensor([[0, 1]], device='cuda')
+    if budget < 128:
+        index = index.repeat_interleave(128, dim=1)[:, :128+budget]
     src.seek(16)
     for layer in range(L):
         mods = [read(steps+1, 3, D) for _ in range(2)]
@@ -84,19 +86,19 @@ def verify(args):
     src.close()
     if args.trace:
         trace = torch.from_numpy(np.fromfile(args.trace, dtype=np.float16)).cuda()
-        other = trace[:128*V].view_as(logits)
+        other = trace[:budget*V].view_as(logits)
         ref = logits.float()
         print('relative error', ((other - ref).norm()/ref.norm()).item(),
               'agreement', (other.argmax(1) == ref.argmax(1)).float().mean().item())
         assert (other - ref).norm() < .01 * ref.norm()
-        if trace.numel() > 128*V:
+        if trace.numel() > budget*V:
             # Include the first token that takes cumulative probability to 90%.
             prob = (other.float() / .3).softmax(-1)
             p, ids = prob.sort(descending=True, stable=True)
             p = torch.where(p.cumsum(1) - p < .9, p, 0.)
             prob.scatter_(1, ids, p / p.sum(1, keepdim=True))
             hint = prob @ table.float()
-            actual = trace[128*V:].view_as(hint).float()
+            actual = trace[budget*V:].view_as(hint).float()
             print('sampler relative error', ((actual - hint).norm()/hint.norm()).item())
             torch.testing.assert_close(actual, hint, rtol=.002, atol=.0001)
 
