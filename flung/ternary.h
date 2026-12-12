@@ -163,12 +163,17 @@ template<int Split> __global__ void combine(const float *parts, H *y, int size) 
     y[i] = H(.5f * a);
 }
 
+template<int Split, int Rows = 4, int Cols = 2, bool Merge = true>
+inline void project_packed(const H16 *packed, Matrix w, H *dst, int m, int n, int k, float *parts) {
+    dim3 grid(m/(16*Rows), n/(16*Cols), Split);
+    wave<Split, Rows, Cols><<<grid, 32>>>(packed, w, dst, m, n, k, parts);
+    if constexpr (Split > 1 && Merge) combine<Split><<<m*n/256, 256>>>(parts, dst, m*n);
+}
+
 template<int Split, int Rows = 4, int Cols = 2>
 inline void project_tile(const H *src, Matrix w, H *dst, int m, int n, int k,
                          H16 *packed, float *parts) {
     reorder<<<m*k/16/128, 128>>>(reinterpret_cast<const H16 *>(src), packed, m, k/16);
-    dim3 grid(m/(16*Rows), n/(16*Cols), Split);
-    wave<Split, Rows, Cols><<<grid, 32>>>(packed, w, dst, m, n, k, parts);
-    if constexpr (Split > 1) combine<Split><<<m*n/256, 256>>>(parts, dst, m*n);
+    project_packed<Split,Rows,Cols>(packed, w, dst, m, n, k, parts);
 }
 } // namespace flung

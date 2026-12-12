@@ -1,4 +1,4 @@
-// FLUNG 8B, one sequence per request. All token arrays are row-major.
+// FLUNG 8B, one sequence per request.
 #include "ternary.h"
 #include <rocblas/rocblas.h>
 #include <algorithm>
@@ -44,9 +44,15 @@ template<bool Max = false> __device__ float reduce(float x) {
     return x;
 }
 
+// Store full group-4 blocks in the order used by wave().
+__device__ int packed_index(int i, int width) {
+    return ((i%width/16)*T + i/width)*16 + i%16;
+}
+
 // Combine the previous gated residual, layer normalization and next modulation.
 // The residual can exceed 200,000 at layer 25. Store it in FP32.
-__global__ void norm(float *x, H *out, const H *branch, const H *gate, const H *mod) {
+__global__ void norm(float *x, H *out, const H *branch, const H *gate, const H *mod,
+                     bool packed = false) {
     int base = blockIdx.x * D + threadIdx.x;
     float r[D / Threads];
     float sum = 0;
@@ -68,27 +74,30 @@ __global__ void norm(float *x, H *out, const H *branch, const H *gate, const H *
         int i = base + j * Threads;
         float v = r[j] * inv;
         if (mod) v = (1.f + float(mod[D + i % D])) * v + float(mod[i % D]);
-        out[i] = H(v);
+        out[packed ? packed_index(i,D) : i] = H(v);
     }
 }
 
-__global__ void swiglu(const H *x, H *y) {
+__global__ void swiglu(const H *x, H *y, bool packed) {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     int j = i + i / M * M;
     float a = x[j];
-    y[i] = H(a / (1 + expf(-a)) * float(x[j+M]));
+    y[packed ? packed_index(i,M) : i] = H(a / (1 + expf(-a)) * float(x[j+M]));
 }
 
 // One wave handles a complete head. Only clean blocks advance the cache cursor.
 __global__ void prepare(const H *qkv, H *query, H *key, H *value, const H *scale,
-                        int start, int position, int capacity, int count) {
+                        int start, int position, int capacity, int count, const float *parts) {
+    auto load = [&](int i) {
+        return parts ? H(.5f * (parts[i] + parts[i + T*3*D])) : qkv[i];
+    };
     int h = blockIdx.x % Heads, r = blockIdx.x / Heads, lane = threadIdx.x;
     int base = r*3*D + h*64 + lane*2;
     int dst = (h * capacity + start + r)*64 + lane*2;
     float s, c;
     sincosf((position + r) * exp2f(-13.28771238f * lane / 32), &s, &c);
     for (int j = 0; j < 2; ++j) {
-        float a = qkv[base+j*D], b = qkv[base+j*D+1];
+        float a = load(base+j*D), b = load(base+j*D+1);
         float sq = a*a + b*b;
         for (int i = 16; i; i >>= 1) sq += __shfl_xor(sq, i, 32);
         float inv = rsqrtf(sq / 64 + 1e-6f);
@@ -98,8 +107,8 @@ __global__ void prepare(const H *qkv, H *query, H *key, H *value, const H *scale
         pair[0] = H(c*a - s*b);
         pair[1] = H(s*a + c*b);
     }
-    value[dst] = qkv[base+2*D];
-    value[dst+1] = qkv[base+2*D+1];
+    value[dst] = load(base+2*D);
+    value[dst+1] = load(base+2*D+1);
 }
 
 __global__ void softmax(H *scores, int n) {
@@ -113,9 +122,9 @@ __global__ void softmax(H *scores, int n) {
     for (int i = threadIdx.x; i < n; i += Threads) row[i] = H(expf(float(row[i]) - mx) * inv);
 }
 
-__global__ void transpose_heads(const H *x, H *out, int count) {
+__global__ void transpose_heads(const H *x, H *out, int count, bool packed) {
     int i = blockIdx.x * Threads + threadIdx.x;
-    out[i] = x[((i % D / 64) * count + i / D)*64 + i % 64];
+    out[packed ? packed_index(i,D) : i] = x[((i % D / 64) * count + i / D)*64 + i % 64];
 }
 
 __device__ uint32_t hash32(uint32_t x) {
@@ -440,7 +449,7 @@ struct Engine {
         check(rocblas_gemm_strided_batched_ex(handle, plain, plain, 64, m, n, &one,
             value, half, 64, stride, s, half, n, m*n, &zero, context.data, half, 64, m*64,
             context.data, half, 64, m*64, Heads, fp32, rocblas_gemm_algo_standard, 0, 0));
-        transpose_heads<<<m*D/Threads, Threads>>>(context.data, y.data, m);
+        transpose_heads<<<m*D/Threads, Threads>>>(context.data, y.data, m, small_groups && m == T);
     }
 
     // Pad the inputs to a multiple of 32. Ignore outputs beyond the block.
@@ -454,6 +463,13 @@ struct Engine {
 
     template<int P> void project(const H *src, Matrix w, H *dst, int m, int n, int k) {
         if constexpr (P == 4) {
+            if (m == T) {
+                auto tile = reinterpret_cast<const H16 *>(src);
+                if (n == D) project_packed<4>(tile, w, dst, T, n, k, parts);
+                else if (n == 3*D) project_packed<2,4,2,false>(tile, w, dst, T, n, k, parts);
+                else project_packed<1>(tile, w, dst, T, n, k, nullptr);
+                return;
+            }
             if (m <= 32) return partial<32>(src, w, dst, n, k);
             if (m <= 64) return partial<64>(src, w, dst, n, k);
             if (m <= 96) return partial<96>(src, w, dst, n, k);
@@ -474,27 +490,28 @@ struct Engine {
         dense(m, D, 2*D, wide, input, in_bias, branch);
         profile.mark(StepProfile::input);
         const H *gate = nullptr;
+        bool full = P == 4 && m == T;
         for (int i = 0; i < L; ++i) {
             const Layer &l = layers[i];
             const H *a = l.attn + step*3*D, *b = l.mlp + step*3*D;
-            norm<<<m, Threads>>>(x.data, y.data, branch.data, gate, a);
+            norm<<<m, Threads>>>(x.data, y.data, branch.data, gate, a, full);
             profile.mark(StepProfile::other);
             project<P>(y, l.qkv, wide, m, 3*D, D);
             profile.mark(StepProfile::qkv);
             H *key = cache.kv.data + 2ul*i*cache.capacity*D;
             H *value = key + cache.capacity*D;
             prepare<<<m*Heads, 32>>>(wide.data, query.data, key, value, l.scale,
-                                      start, start+cache.pad, cache.capacity, m);
+                                     start, start+cache.pad, cache.capacity, m, full ? parts.data : nullptr);
             if (!step && i == L-1) return;
             attend(cache, key, value, m, start+m);
             profile.mark(StepProfile::attention);
             project<P>(y, l.proj, branch, m, D, D);
             profile.mark(StepProfile::proj);
-            norm<<<m, Threads>>>(x.data, y.data, branch.data, a+2*D, b);
+            norm<<<m, Threads>>>(x.data, y.data, branch.data, a+2*D, b, full);
             profile.mark(StepProfile::other);
             project<P>(y, l.up, wide, m, 2*M, D);
             profile.mark(StepProfile::up);
-            swiglu<<<m*M/128, 128>>>(wide.data, inner.data);
+            swiglu<<<m*M/128, 128>>>(wide.data, inner.data, full);
             project<P>(inner, l.down, branch, m, D, M);
             profile.mark(StepProfile::down);
             gate = b+2*D;
