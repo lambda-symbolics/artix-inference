@@ -852,6 +852,8 @@ struct Engine {
         }
         auto ready = sync();
         std::vector<int> reply;
+        const char *watch = std::getenv("FLUNG_STEPS");
+        bool show_steps = watch && std::strcmp(watch, "1") == 0;
         int calls = 0, evaluated = 0;
         for (int pos = 0; pos < budget; pos += block) {
             int m = std::min(block, budget-pos);
@@ -866,6 +868,11 @@ struct Engine {
                 check(hipMemcpy(current.data(), ids, m*sizeof(int), hipMemcpyDeviceToHost));
                 if (*std::min_element(current.begin(), current.begin()+m) < 0)
                     throw std::runtime_error("Nonfinite logits");
+                if (show_steps) {
+                    std::cout << "step " << pos << ' ' << step;
+                    for (int i = 0; i < m; ++i) std::cout << ' ' << current[i];
+                    std::cout << std::endl;
+                }
                 unchanged = step > 1 && prev == current ? unchanged+1 : 0;
                 if (unchanged >= 4) break;
                 prev = current;
