@@ -169,6 +169,22 @@ __global__ void bias(H *x, const H *b, int width) {
     x[i] += b[i % width];
 }
 
+// Count entries in the preceding vocabulary stripes, first within each wave,
+// then across the eight waves. Both scans use integer counts.
+__device__ int preceding(int n, int *totals) {
+    int lane = threadIdx.x % 32, wave = threadIdx.x / 32;
+    int sum = n;
+    for (int d = 1; d < 32; d *= 2) {
+        int v = __shfl_up(sum, d, 32);
+        if (lane >= d) sum += v;
+    }
+    if (lane == 31) totals[wave] = sum;
+    __syncthreads();
+    int prefix = sum - n;
+    for (int i = 0; i < wave; ++i) prefix += totals[i];
+    return prefix;
+}
+
 // Find the 90% nucleus by radix selection over the ordered half logits.
 // Compact the selected ids for a sparse expectation over the embedding table.
 __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, int *count) {
@@ -224,7 +240,7 @@ __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, in
         __syncthreads();
     }
     // Break ties at the cutoff by ascending vocabulary index.
-    __shared__ int ties[Threads], offsets[Threads];
+    __shared__ int ties[Threads/32], offsets[Threads/32];
     int bits = cut ^ ((cut & 32768) ? 32768 : 65535);
     float threshold = __builtin_bit_cast(H, uint16_t(bits));
     float edge = expf((threshold - mx) / .3f);
@@ -242,24 +258,13 @@ __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, in
             above += float(pair[j]) > threshold;
         }
     }
-    ties[t] = equal;
-    offsets[t] = above;
-    __syncthreads();
-    // Compact in vocabulary order for a reproducible embedding expectation.
-    if (!t) {
-        int prefix = 0, next = 0;
-        for (int i = 0; i < Threads; ++i) {
-            int n = ties[i], a = offsets[i];
-            ties[i] = prefix;
-            offsets[i] = next;
-            next += a + min(n, max(0, keep-prefix));
-            prefix += n;
-        }
-        used = next;
-    }
-    __syncthreads();
+    int rank = preceding(equal, ties);
+    int size = above + min(equal, max(0, keep-rank));
+    int offset = preceding(size, offsets);
+    if (t == Threads-1) used = offset + size;
     sum = 0;
-    int rank = ties[t], next = r*V + offsets[t];
+    int next = r*V + offset;
+    if (!size) end = start;
     #pragma unroll 4
     for (int i = start/2; i < end/2; ++i) {
         H2 pair = pairs[i];
