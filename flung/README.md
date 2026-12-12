@@ -471,6 +471,8 @@ I repeated the lantern test at rotation 0 and both sets of source questions with
 
 At 172,016 tokens, prefill took 4.06 s for the first fact and 4.07 s for the last. In both cases I saved the span at offset 112. For the middle fact I saved the span at 85,928 and needed a second group of preceding blocks. That took 7.82 s. These times measure sparse attention, not dense attention over 172,016 tokens.
 
+The effective rate was 172,016 / 5.316 ≈ 32,358 prompt tokens/s. I counted the entire input length, even for blocks that I skipped.
+
 On the source questions I got identical replies in 194 denoising passes per build. I counted 98 reply tokens in 768 positions. After prefill, the pooled rate went from 26.05 to 26.56 reply tokens/s.
 
 ### Decode a report summary
@@ -536,3 +538,42 @@ Each row covers nine replies after warmup. I divided reply tokens by decode time
 I got the highest throughput at 64 tokens per block on both grids. At 64 steps I saw fewer doubled words. I still saw errors in the meaning. At seed 1973 and block size 64, I got a reduction from 5.813 to 8.433 ms. That is an increase.
 
 All 18 news stories contained the seven numbers from the notes. At seed 200 and block size 128, I got both a closure and a reopening on March 14 at 32 steps. At 64 steps I got the closure twice. Use `--show library` or `--show story` to read those replies.
+
+## Summarize percentage changes by section
+
+For Markdown reports, try one request per heading. I keep paragraphs that contain a number followed by `%`. I include the heading and ask for one sentence about the measurements. Each reply has a budget of 128 tokens.
+
+```sh
+unset FLUNG_CONTEXT
+git show 50ccedc:results/qwen-paired-attention.md > "$data/report.md"
+summary() { python summary.py "$data/tokenizer.json" "$data/report.md" "$@"; }
+summary > "$data/requests"
+"$data/flung" "$data/fine.bin" "$data/requests" > "$data/replies" 2> "$data/timings"
+summary --decode < "$data/replies"
+```
+
+Check stderr for percentages that appear in just the source or just the reply. I compare the digits and decimal point. Check the direction and the measurement by hand. Source percentages can include thresholds and references to other sections.
+
+I used dense attention and 32 steps at seeds 1973, 100 and 200. For the baseline I appended this question to each whole report: “Summarize the percentage changes in this report. Include the exact percentages and say what each one measures.” I counted each distinct measured percentage once per report and seed. I counted both ends of a range and excluded acceptance thresholds. For separate requests I required the number in the section where I reported the measurement.
+
+I chose the prompt and budget on three reports from `results/` at `50ccedc`: `qwen-paired-attention.md`, `compact-decode.md` and `majorana-prefill-ubatch.md`. I summed prefill and decode time across the sections before taking the mean per report. I excluded one warmup per process, loading and tokenization.
+
+| Request | Budget | Percentages found | Replies at limit | Reply tokens/s | Seconds per report |
+|---|---:|---:|---:|---:|---:|
+| Whole report | 256 | 13/48 | 0/9 | 63.18 | 2.968 |
+| Sentence per section | 64 | 36/48 | 10/24 | 115.35 | 1.480 |
+| Sentence per section | 128 | 48/48 | 0/24 | 76.80 | 2.743 |
+| Bullets per section | 128 | 47/48 | 1/24 | 76.69 | 2.105 |
+
+At 128 tokens I got the 61.6% reduction in merge time and the 3.13% reduction in full fixture time at all three seeds. Even with all 48 numbers correct, I saw a drop in prefill time described as a drop in performance at seed 200. In the bullets I saw a drop of 175.090 MiB reported as 175.09%.
+
+### Try three more reports
+
+I used the same seeds on `contiguous-pool.md`, `majorana-1.md` and `qwen-swift.md` without further changes to the prompt or budget.
+
+| Request | Percentages found | Extra percentages | Reply tokens/s | Seconds per report |
+|---|---:|---:|---:|---:|
+| Whole report | 12/21 | 13 | 69.86 | 3.199 |
+| Sentence per section | 21/21 | 0 | 52.97 | 1.348 |
+
+I counted 615 reply tokens across the sections versus 1,745 for the whole reports. For Swift, I got the 16% time saving on short tasks at all three seeds instead of invented percentages. For contiguous pooling, I got the two increases in prefill time right. I also got both percentages from the table. However, at all three seeds I lost the distinction between the 11.1% time saving at one layer and the 14.0% saving at 16 layers.
