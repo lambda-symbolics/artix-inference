@@ -22,13 +22,38 @@ def noise(seed):
     return (-2 * ((u + 1) / 2**32).log()).sqrt() * (v * (2 * torch.pi / 2**32)).cos()
 
 
+def first_block(line):
+    """Read the first reply block size and denoising settings for a 128-token prompt."""
+    fields = line.split()
+    planes, budget, seed = map(int, fields[:3])
+    tokens = fields[3:]
+    width = 128
+    if tokens and tokens[0] in (':32', ':64'):
+        width = int(tokens.pop(0)[1:])
+    temperature = 0.3
+    if tokens and tokens[0].startswith('^'):
+        temperature = float(tokens.pop(0)[1:])
+        if not 0.05 <= temperature <= 1:
+            raise ValueError('Use a temperature from 0.05 to 1')
+    if len(tokens) != 128 or not 1 <= budget <= 16384 - 128:
+        raise ValueError('Use 128 prompt tokens and a reply budget from 1 to 16256')
+    return planes, min(width, budget), seed, temperature, list(map(int, tokens))
+
+
+def expected_hint(logits, table, temperature):
+    """Compute the expected embedding over the smallest set of tokens at 90% mass."""
+    prob = (logits.float() / temperature).softmax(-1)
+    p, ids = prob.sort(descending=True, stable=True)
+    p = torch.where(p.cumsum(1) - p < .9, p, 0.)
+    prob.scatter_(1, ids, p / p.sum(1, keepdim=True))
+    return prob @ table.float()
+
+
 @torch.inference_mode()
 def verify(args):
     """Run a full clean block and the first denoising step in one masked pass."""
     with open(args.request) as f:
-        planes, budget, seed, *ids = map(int, f.readline().split())
-    if len(ids) != 128 or not 1 <= budget <= 128:
-        raise ValueError('Use 128 prompt tokens and a reply budget from 1 to 128')
+        planes, budget, seed, temperature, ids = first_block(f.readline())
     src = open(args.model, 'rb')
     magic, steps, stored = struct.unpack('<8sII', src.read(16))
     scales = 4 if magic == b'FLUNG04\0' else 1
@@ -92,12 +117,7 @@ def verify(args):
               'agreement', (other.argmax(1) == ref.argmax(1)).float().mean().item())
         assert (other - ref).norm() < .01 * ref.norm()
         if trace.numel() > budget*V:
-            # Include the first token that takes cumulative probability to 90%.
-            prob = (other.float() / .3).softmax(-1)
-            p, ids = prob.sort(descending=True, stable=True)
-            p = torch.where(p.cumsum(1) - p < .9, p, 0.)
-            prob.scatter_(1, ids, p / p.sum(1, keepdim=True))
-            hint = prob @ table.float()
+            hint = expected_hint(other, table, temperature)
             actual = trace[budget*V:].view_as(hint).float()
             print('sampler relative error', ((actual - hint).norm()/hint.norm()).item())
             torch.testing.assert_close(actual, hint, rtol=.002, atol=.0001)
