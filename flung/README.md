@@ -579,3 +579,63 @@ I used the same seeds on `contiguous-pool.md`, `majorana-1.md` and `qwen-swift.m
 | Sentence per section | 21/21 | 0 | 52.97 | 1.348 |
 
 I counted 615 reply tokens across the sections versus 1,745 for the whole reports. For Swift, I got the 16% time saving on short tasks at all three seeds instead of invented percentages. For contiguous pooling, I got the two increases in prefill time right. I also got both percentages from the table. However, at all three seeds I lost the distinction between the 11.1% time saving at one layer and the 14.0% saving at 16 layers.
+
+## Try one example before the request
+
+I compared the text from `cli.py` against the chat template from the checkpoint. I tried zero, one and two example exchanges on six requests. All 18 matched after I removed the empty thinking block.
+
+```sh
+unset FLUNG_CONTEXT
+writing() { python writing.py "$data/tokenizer.json" "$@"; }
+writing > "$data/requests"
+for model in fine fine64; do
+    "$data/flung" "$data/$model.bin" "$data/requests" > "$data/replies" 2> "$data/timings"
+    writing --score "$data/timings" --show library ferry pool rooms < "$data/replies"
+done
+```
+
+I used dense attention on `2f23e1c` and 128 tokens per block. I allowed 256 tokens per reply. For each request I alternated the order of the two variants across seeds 1973, 100 and 200. Variant 0 is the request alone. In variant 1 I added an example on another subject.
+
+Each row covers 18 replies after one warmup. I divided reply tokens by decode time. I included prefill in the mean time per request. I counted words in the six stories by splitting on whitespace.
+
+| Steps | Example | Doubled words | Words per story | Reply tokens/s | ms per request |
+|---:|---|---:|---:|---:|---:|
+| 32 | No | 2 | 50.0 | 51.65 | 1,146 |
+| 32 | Yes | 0 | 57.7 | 51.61 | 1,102 |
+| 64 | No | 2 | 54.7 | 33.30 | 1,731 |
+| 64 | Yes | 0 | 53.0 | 32.36 | 1,659 |
+
+At 32 steps and seed 200 I got two false reports of a reopening. One was about the library and the other was about the bridge. After an example about a race, I got the dates right in both replies. The wording was often close to the notes. At 64 steps I got the exact ferry notes back twice.
+
+For the visitor counts I got both directions and percentages right in all 12 replies. For the pooling table I got the wrong labels in all six replies after the example about fares. I got layer numbers instead of layer counts.
+
+I asked for 120 words about a bakery or a tram. The example about a sailor was 114 words long. None of the 24 stories reached 108 words. All ended in punctuation. In several bakery stories I got more events after the child opened the bakery.
+
+### Ask for four paragraphs
+
+I repeated the two story requests and added two about a kite and a clock. In variant 1 I replaced the example with these instructions:
+
+> Use four paragraphs of three sentences each. Give the characters names. Include dialogue and describe what they see and hear.
+
+```sh
+writing --follow-up --block 32 > "$data/requests"
+"$data/flung" "$data/fine.bin" "$data/requests" > "$data/replies" 2> "$data/timings"
+writing --follow-up --score "$data/timings" --show bakery tram kite clock < "$data/replies"
+```
+
+For 128 tokens per block, omit `--block 32`. For 64 steps, use `fine64.bin`. I only counted the 12 stories per variant in this table. I counted paragraphs separated by a blank line. I measured the mean absolute difference from 120 words.
+
+| Steps | Block | Variant | Mean words | Mean error | 108 to 132 words | Four paragraphs | Doubled words | Reply tokens/s | ms per story |
+|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 32 | 128 | 0 | 54.5 | 65.5 | 0 | 0 | 3 | 52.77 | 1,230 |
+| 32 | 128 | 1 | 96.3 | 23.7 | 0 | 0 | 10 | 99.52 | 1,243 |
+| 32 | 32 | 0 | 61.6 | 58.4 | 0 | 0 | 0 | 54.36 | 1,366 |
+| 32 | 32 | 1 | 96.6 | 34.4 | 3 | 3 | 0 | 55.16 | 2,105 |
+| 64 | 32 | 0 | 58.6 | 61.4 | 0 | 0 | 1 | 32.89 | 2,115 |
+| 64 | 32 | 1 | 91.6 | 37.8 | 2 | 6 | 0 | 33.90 | 3,401 |
+
+At 128 tokens per block I got nearly 100 reply tokens/s on the longer stories. Several were incoherent. At 32 tokens per block I got fewer doubled words. At each step count I got just one story that had both four paragraphs and 108 to 132 words. At 64 steps and seed 100 the farmer taught the girl how to fly a kite. I had asked for the reverse.
+
+### Try news notes in list form
+
+Use `--show rail sale` in the follow-up to read the other replies. I used the same example about a race as before. I checked the book sale in all three configurations above. In five of nine replies after the example I got a claim that the school had reached a goal of $1,200 on receipts of $860. Without the example I saw that error once in nine replies. I would check the comparisons even if all the figures match.
