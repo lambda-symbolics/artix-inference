@@ -394,6 +394,17 @@ cat "$data/message"
 python cli.py "$data/tokenizer.json" --budget 32 < "$data/message" > "$data/request"
 ```
 
+To include all the files and use the best matching line for recall, put the question before `--guide`:
+
+```sh
+python cli.py "$data/tokenizer.json" 'In pool-topk-route.cpp, what is repeats?' \
+    --budget 32 --guide ../bench/*.cpp > "$data/request"
+FLUNG_CONTEXT=ring,ntk4,q8,recall,rebase "$data/flung" "$data/fine.bin" "$data/request" \
+    | python cli.py "$data/tokenizer.json" --decode
+```
+
+Use at most 176,128 tokens for the prompt and reply in this mode. Check the `@` offset in the request or `recall_start` on stderr. If there is no match, the request has no offset. The offset is also omitted if the middle of the line falls in the first block or in the last 896 tokens. In both cases you get automatic recall.
+
 ### Repeat the comparison
 
 Use a Git checkout that includes `50ccedc`. Run these commands from `flung/`:
