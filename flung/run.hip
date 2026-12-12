@@ -3,6 +3,7 @@
 #include <rocblas/rocblas.h>
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <chrono>
 #include <cstring>
 #include <cmath>
@@ -431,6 +432,21 @@ __global__ void expand(const Q8Head *src, H *dst, int capacity) {
     dst[index*64 + lane*2+1] = H(scale * src[index].data[lane*2+1]);
 }
 
+// An optional @offset after the seed selects the first token of the saved span.
+int read_offset(std::istream &in, bool recall) {
+    in >> std::ws;
+    if (in.peek() != '@') return -1;
+    if (!recall) throw std::runtime_error("Use recall for an explicit offset");
+    std::string field;
+    in >> field;
+    const char *end = field.data()+field.size();
+    int offset;
+    auto parsed = std::from_chars(field.data()+1, end, offset);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || offset < 1)
+        throw std::runtime_error("Expected @ followed by a positive token offset");
+    return offset;
+}
+
 // Rank complete blocks by the distinct tokens shared with the last 20 prompt IDs.
 // Skip the blocks that are still visible during the final prompt block.
 int recall_start(const std::vector<int> &prompt, int first, int recent) {
@@ -740,11 +756,17 @@ struct Engine {
         return Clock::now();
     }
 
-    template<int P> void generate(const std::vector<int> &prompt, int budget, uint32_t seed) {
+    template<int P> void generate(const std::vector<int> &prompt, int budget, uint32_t seed, int offset) {
         int length = int(prompt.size());
         Cache cache(length, budget, options);
         auto begin = sync();
-        if (options.recall) cache.saved = recall_start(prompt, cache.first, Cache::Recent);
+        if (offset >= 0) {
+            if (offset < cache.first || offset > length-Cache::Recent-T)
+                throw std::runtime_error("The recall span must fit between the first and recent blocks");
+            cache.saved = offset;
+        } else if (options.recall) {
+            cache.saved = recall_start(prompt, cache.first, Cache::Recent);
+        }
         Buffer<Q8Head> spare(cache.saved < 0 ? 0 : 2ul*L*Heads*T);
         int rebase = options.rebase && length > cache.first+Cache::Recent ? length : 0;
         if (options.recall || options.rebase)
@@ -806,6 +828,7 @@ struct Engine {
         uint32_t seed;
         if (!(in >> p >> budget >> seed) || p < 1 || p > planes || budget < 1 || budget >= options.limit())
             throw std::runtime_error("Expected plane count, token budget and seed");
+        int offset = read_offset(in, options.recall);
         std::vector<int> prompt;
         while (in >> std::ws && !in.eof()) {
             if (!(in >> token) || token < 0 || token >= V || prompt.size() >= size_t(options.limit()-budget))
@@ -813,9 +836,9 @@ struct Engine {
             prompt.push_back(token);
         }
         if (prompt.empty()) throw std::runtime_error("Empty prompt");
-        if (small_groups) generate<4>(prompt, budget, seed);
-        else if (p == 1) generate<1>(prompt, budget, seed);
-        else generate<2>(prompt, budget, seed);
+        if (small_groups) generate<4>(prompt, budget, seed, offset);
+        else if (p == 1) generate<1>(prompt, budget, seed, offset);
+        else generate<2>(prompt, budget, seed, offset);
     }
 };
 } // namespace flung

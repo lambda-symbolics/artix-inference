@@ -46,6 +46,8 @@ python cli.py "$data/tokenizer.json" 'What is 17 + 25?' > "$data/requests"
 
 For each line, supply the plane count, reply budget, unsigned 32-bit seed and prompt IDs, separated by spaces. The default limit for prompt plus reply is 16,384 tokens. Use `--planes 2` in the tokenizer only for a two-plane file. Set `--budget 32` for very short answers. This changes the block length and can change the answer. Send multiple lines in one invocation to amortize the model load. Read reply IDs from stdout and timings from stderr.
 
+With `FLUNG_CONTEXT=ring,q8,recall`, you can put a token offset between the seed and the first prompt ID. For example, use `@4096` to save the keys and values for prompt tokens 4,096 through 4,223. Count from zero. The 128 tokens must fit after the first block and before the last 896 tokens. For a prompt of length `n`, the first block has `1 + (n - 1) % 128` tokens. Omit the offset for automatic recall.
+
 ## How the fit works
 
 For each group, sort the magnitudes. For each possible number of nonzeros, square the sum of the largest magnitudes and divide by their count. Choose the largest score and use the mean of those magnitudes as the scale. This minimizes squared weight error before rounding. Next, hold the trits fixed and fit all scales of each output row jointly by preconditioned conjugate gradients. The objective is squared projection error on calibration activations plus a ridge penalty on the weight error.
