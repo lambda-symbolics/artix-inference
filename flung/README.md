@@ -301,3 +301,57 @@ Each count is the number of exact answers out of six. I got the same counts for 
 I checked the text of the shortened prompts. After truncation all 12 middle facts were missing. After lexical selection all 36 facts were present. Both wrong answers were for facts in the first block of logs that had decoys.
 
 Lexical selection took 4.55 ms on average for plain logs and 7.39 ms for logs that had decoys. I excluded tokenization and I/O. I asked the same question about the same tower in every log. The six colors are variations on the same task.
+
+### Query-dependent sparse attention
+
+I processed the full prompt on the RX 7800 XT. I used `ring,ntk4,q8` as the baseline. You can try two options separately or together under `ring,q8`:
+
+- `recall`: Save the keys and values for 128 tokens in all 34 layers before eviction. Put them back in the ring just before the last prompt block. Use the slot of the second oldest of the seven blocks. The saved span is visible during the last prompt block and the first 128 positions of the reply.
+- `rebase`: Rotate the keys of the first block to positions just before the oldest block in the ring. If you also use `recall`, rotate the retrieved keys to the positions of the block they replace. Apply the rotations after Q8 expansion so that the angles do not accumulate across denoising steps.
+
+For `recall`, I used the last 20 prompt IDs as the query on the CPU. I ranked the blocks between the first and last blocks by the same weighted token overlap as above. I skipped retrieval if there was no match or if the best block was still in the ring. Otherwise I centered the span on the rarest match in that block. I kept the span within the evicted region. I used the same span for all heads. The choice depends on the words in the question rather than learned attention scores.
+
+At 8,192 tokens the middle fact crossed a block boundary. The last word in the block was “is”. The color was at position 4,096 in the next block. I missed the answer when I saved the aligned block. After centering I saved positions 4,031 through 4,158.
+
+I compared the same prompt IDs at rotation 0. I timed three requests per length. Times are means in seconds. I included the CPU search and the copies on the GPU in the prefill time. In the table, “both” means `recall,rebase` in addition to the baseline.
+
+| Tokens | Ring exact | Both exact | Ring prefill | Both prefill | Ring decode | Both decode |
+|---:|---:|---:|---:|---:|---:|---:|
+| 128 | 3/3 | 3/3 | 0.033 | 0.033 | 0.514 | 0.513 |
+| 8,192 | 1/3 | 3/3 | 2.611 | 2.602 | 0.262 | 0.466 |
+| 16,256 | 1/3 | 3/3 | 5.235 | 5.223 | 0.279 | 0.701 |
+| 172,016 | 1/3 | 3/3 | 53.326 | 53.355 | 0.344 | 0.287 |
+
+At 172,016 tokens the retrieved span for the middle fact started at 85,928. The spare block cost 31.61 MiB on top of the 248.92 MiB ring. The most frequent reading of free VRAM was 9,485 MiB. The number of denoising steps varied across answers. At 16,256 tokens the last answer took all 32 steps when I enabled both options.
+
+The first fact was already in the cache. At 8,192 and 16,256 tokens I got the first and last answers right under `rebase` alone. I missed the middle one both times. In the earlier experiment on aligned blocks I only got the last answer right under `recall` alone.
+
+#### Two questions about the same log
+
+```sh
+python context.py "$data/tokenizer.json" 8192 --paired --rotation 0 > "$data/pair"
+FLUNG_CONTEXT=ring,ntk4,q8,recall,rebase "$data/flung" "$data/fine.bin" "$data/pair" > "$data/colors"
+python context.py "$data/tokenizer.json" 8192 --paired --rotation 0 --score < "$data/colors"
+```
+
+I put a fact about the tower a third of the way through the log and a fact about the barn two thirds of the way through. I changed one token in the question from “tower” to “barn”. I used a fresh prefill for each question. For the controls, omit either `recall` or `rebase` from `FLUNG_CONTEXT`.
+
+At 8,192 tokens I used rotations 0 through 5. I checked that the last 20 IDs were identical across rotations for each place. Every time I switched the question, the start of the retrieved span changed from 2,661 to 5,389. In all 12 requests the place in the question matched the place at the center of the span.
+
+| Added to `ring,ntk4,q8` | Exact | Color present | Mean prefill | Mean decode |
+|---|---:|---:|---:|---:|
+| `rebase` | 0/12 | 0/12 | 2.620 s | 1.006 s |
+| `recall` | 12/12 | 12/12 | 2.621 s | 0.554 s |
+| `recall,rebase` | 11/12 | 12/12 | 2.623 s | 0.450 s |
+
+I asked for one word. The one inexact answer under `recall,rebase` contained two words.
+
+I repeated the comparison at 172,016 tokens for rotation 0. I checked that the two prompts differed by one token. The retrieved span started at 57,271 for the tower and 114,594 for the barn. I got the same offsets whether or not I rotated the keys.
+
+| Added to `ring,ntk4,q8` | Exact | Color present | Mean prefill | Mean decode |
+|---|---:|---:|---:|---:|
+| `rebase` | 0/2 | 0/2 | 53.335 s | 0.812 s |
+| `recall` | 0/2 | 0/2 | 53.363 s | 0.561 s |
+| `recall,rebase` | 2/2 | 2/2 | 53.279 s | 0.294 s |
+
+At this length I retrieved both passages under `recall` alone and got both answers wrong. I needed the position change as well to get both colors right. I tested one pair of questions at this length. Both questions used the same words as the facts in the log.
