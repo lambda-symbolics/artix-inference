@@ -1,0 +1,498 @@
+// FLUNG 8B, one sequence per request. All token arrays are row-major.
+#include "ternary.h"
+#include <rocblas/rocblas.h>
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstring>
+#include <cmath>
+#include <cstdio>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+namespace flung {
+constexpr int D = 3584, M = 9600, V = 151936, L = 34, T = 128, Heads = 56, Limit = 16384;
+constexpr int Threads = 256;
+
+void check(hipError_t e) {
+    if (e != hipSuccess) throw std::runtime_error(hipGetErrorString(e));
+}
+void check(rocblas_status e) {
+    if (e != rocblas_status_success) throw std::runtime_error(rocblas_status_to_string(e));
+}
+
+// Accumulate reductions in FP32, even with half-precision inputs.
+template<bool Max = false> __device__ float reduce(float x) {
+    __shared__ float partial[Threads / 32];
+    int tid = threadIdx.x;
+    for (int i = 16; i; i >>= 1) {
+        float y = __shfl_xor(x, i, 32);
+        x = Max ? fmaxf(x, y) : x + y;
+    }
+    __syncthreads();
+    if (tid % 32 == 0) partial[tid / 32] = x;
+    __syncthreads();
+    x = partial[tid % (Threads / 32)];
+    for (int i = Threads / 64; i; i >>= 1) {
+        float y = __shfl_xor(x, i, 32);
+        x = Max ? fmaxf(x, y) : x + y;
+    }
+    return x;
+}
+
+// Combine the previous gated residual, layer normalization and next modulation.
+// The residual can exceed 200,000 at layer 25. Store it in FP32.
+__global__ void norm(float *x, H *out, const H *branch, const H *gate, const H *mod) {
+    int base = blockIdx.x * D + threadIdx.x;
+    float r[D / Threads];
+    float sum = 0;
+    #pragma unroll
+    for (int j = 0; j < D / Threads; ++j) {
+        int i = base + j * Threads;
+        float v = gate ? x[i] + float(branch[i]) * float(gate[i % D]) : float(branch[i]);
+        r[j] = v;
+        sum += v;
+        x[i] = v;
+    }
+    float mean = reduce(sum) / D;
+    float variance = 0;
+    #pragma unroll
+    for (float &v : r) { v -= mean; variance += v * v; }
+    float inv = rsqrtf(reduce(variance) / D + 1e-6f);
+    #pragma unroll
+    for (int j = 0; j < D / Threads; ++j) {
+        int i = base + j * Threads;
+        float v = r[j] * inv;
+        if (mod) v = (1.f + float(mod[D + i % D])) * v + float(mod[i % D]);
+        out[i] = H(v);
+    }
+}
+
+__global__ void swiglu(const H *x, H *y) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    int j = i + i / M * M;
+    float a = x[j];
+    y[i] = H(a / (1 + expf(-a)) * float(x[j+M]));
+}
+
+// One wave handles a complete head. Only clean blocks advance the cache cursor.
+__global__ void prepare(const H *qkv, H *query, H *key, H *value, const H *scale,
+                        int start, int position, int capacity, int count) {
+    int h = blockIdx.x % Heads, r = blockIdx.x / Heads, lane = threadIdx.x;
+    int base = r*3*D + h*64 + lane*2;
+    int dst = (h * capacity + start + r)*64 + lane*2;
+    float s, c;
+    sincosf((position + r) * exp2f(-13.28771238f * lane / 32), &s, &c);
+    for (int j = 0; j < 2; ++j) {
+        float a = qkv[base+j*D], b = qkv[base+j*D+1];
+        float sq = a*a + b*b;
+        for (int i = 16; i; i >>= 1) sq += __shfl_xor(sq, i, 32);
+        float inv = rsqrtf(sq / 64 + 1e-6f);
+        a *= inv * float(scale[j*64 + lane*2]);
+        b *= inv * float(scale[j*64 + lane*2 + 1]);
+        H *pair = j ? key + dst : query + (h * count + r)*64 + lane*2;
+        pair[0] = H(c*a - s*b);
+        pair[1] = H(s*a + c*b);
+    }
+    value[dst] = qkv[base+2*D];
+    value[dst+1] = qkv[base+2*D+1];
+}
+
+__global__ void softmax(H *scores, int n) {
+    H *row = scores + blockIdx.x*n;
+    float mx = -INFINITY;
+    for (int i = threadIdx.x; i < n; i += Threads) mx = fmaxf(mx, row[i]);
+    mx = reduce<true>(mx);
+    float sum = 0;
+    for (int i = threadIdx.x; i < n; i += Threads) sum += expf(float(row[i]) - mx);
+    float inv = 1.f / reduce(sum);
+    for (int i = threadIdx.x; i < n; i += Threads) row[i] = H(expf(float(row[i]) - mx) * inv);
+}
+
+__global__ void transpose_heads(const H *x, H *out, int count) {
+    int i = blockIdx.x * Threads + threadIdx.x;
+    out[i] = x[((i % D / 64) * count + i / D)*64 + i % 64];
+}
+
+__device__ uint32_t hash32(uint32_t x) {
+    x ^= x >> 16; x *= 0x7feb352du; x ^= x >> 15; x *= 0x846ca68bu;
+    return x ^ (x >> 16);
+}
+
+// Fresh arrival noise and independent backtrack noise add as Gaussians.
+// The result at time s has mean (1-s) * hint and standard deviation s.
+__global__ void state(H *out, const H *embedding, const H *hint, const int *ids,
+                      float sigma, uint32_t seed) {
+    int i = blockIdx.x * Threads + threadIdx.x;
+    int j = i + i/D*D;
+    float h = ids ? float(embedding[ids[i/D]*D + i%D]) : float(hint[i]);
+    float v = h;
+    if (!ids) {
+        seed = hash32(seed);
+        float u = (hash32(2*i + seed) + 1.f) * 0x1p-32f;
+        float t = hash32(2*i+1 + seed) * (6.28318530718f * 0x1p-32f);
+        v = (1 - sigma)*h + sigma*sqrtf(-2*logf(u))*cosf(t);
+    }
+    out[j] = H(v);
+    out[j+D] = H(h);
+}
+
+__global__ void bias(H *x, const H *b, int width) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    x[i] += b[i % width];
+}
+
+// Find the 90% nucleus by radix selection over the ordered half logits.
+// Compact the selected ids for a sparse expectation over the embedding table.
+__global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, int *count) {
+    int r = blockIdx.x, t = threadIdx.x;
+    const H *x = logits + r*V;
+    float maxval = -INFINITY;
+    int best = V;
+    for (int i = t; i < V; i += Threads) {
+        if (float(x[i]) > maxval) { maxval = x[i]; best = i; }
+    }
+    float mx = reduce<true>(maxval);
+    int top = int(-reduce<true>(maxval == mx ? -float(best) : -float(V)));
+    if (t == 0) ids[r] = top;
+    float sum = 0;
+    for (int i = t; i < V; i += Threads) sum += expf((float(x[i]) - mx) / .3f);
+    float goal = .9f * reduce(sum);
+    if (!isfinite(goal) || !isfinite(mx)) {
+        if (!t) { count[r] = 0; ids[r] = -1; }
+        return;
+    }
+    if (goal <= 1.f) {
+        if (!t) { count[r] = 1; indices[r*V] = top; mass[r*V] = 1; }
+        return;
+    }
+    __shared__ float hist[256], need;
+    __shared__ int cut, used;
+    if (!t) { need = goal; cut = 0; used = 0; }
+    __syncthreads();
+    for (int shift = 8; shift >= 0; shift -= 8) {
+        hist[t] = 0;
+        __syncthreads();
+        for (int i = t; i < V; i += Threads) {
+            unsigned bits = __builtin_bit_cast(uint16_t, x[i]);
+            unsigned key = bits ^ ((bits & 32768) ? 65535 : 32768);
+            if ((key >> (shift+8)) == (unsigned(cut) >> (shift+8))) {
+                float p = expf((float(x[i]) - mx) / .3f);
+                if (p > 0) atomicAdd(hist + ((key >> shift) & 255), p);
+            }
+        }
+        __syncthreads();
+        if (!t) {
+            int j = 255;
+            while (j > 0 && need > hist[j]) { need -= hist[j]; --j; }
+            cut |= j << shift;
+        }
+        __syncthreads();
+    }
+    // Break ties at the cutoff by ascending vocabulary index.
+    __shared__ int ties[Threads];
+    int bits = cut ^ ((cut & 32768) ? 32768 : 65535);
+    float threshold = __builtin_bit_cast(H, uint16_t(bits));
+    float edge = expf((threshold - mx) / .3f);
+    int keep = max(1, int(ceilf(need / fmaxf(edge, 1e-30f))));
+    constexpr int stripe = (V + Threads - 1) / Threads;
+    int start = t*stripe, end = min(start + stripe, V);
+    int equal = 0;
+    for (int i = start; i < end; ++i) equal += float(x[i]) == threshold;
+    ties[t] = equal;
+    __syncthreads();
+    if (!t) {
+        int prefix = 0;
+        for (int i = 0; i < Threads; ++i) { int n = ties[i]; ties[i] = prefix; prefix += n; }
+    }
+    __syncthreads();
+    sum = 0;
+    int rank = ties[t];
+    for (int i = start; i < end; ++i) {
+        float v = x[i];
+        if (v > threshold || (v == threshold && rank++ < keep)) {
+            int j = r*V + atomicAdd(&used, 1);
+            indices[j] = i;
+            float p = expf((v - mx) / .3f);
+            sum += p;
+            mass[j] = p;
+        }
+    }
+    float total = reduce(sum);
+    __syncthreads();
+    if (!t) count[r] = used;
+    for (int i = t; i < used; i += Threads) mass[r*V+i] /= total;
+}
+
+__global__ void expectation(const H *embed, H *hint, const int *indices, const float *mass,
+                            const int *count) {
+    int i = blockIdx.x * Threads + threadIdx.x, r = i / D;
+    float v = 0;
+    for (int j = r*V; j < r*V + count[r]; ++j)
+        v += mass[j] * float(embed[indices[j]*D + i%D]);
+    hint[i] = H(v);
+}
+
+template<class A> struct Buffer {
+    A *data = nullptr;
+    explicit Buffer(size_t n) {
+        size_t free, total;
+        check(hipMemGetInfo(&free, &total));
+        if (free < n * sizeof(A) + (640ul << 20)) throw std::runtime_error("Insufficient GPU memory");
+        check(hipMalloc(&data, n * sizeof(A)));
+    }
+    Buffer(const Buffer &) = delete;
+    Buffer &operator=(const Buffer &) = delete;
+    ~Buffer() { (void)hipFree(data); }
+    operator A *() const { return data; }
+};
+
+struct Reader {
+    std::ifstream file;
+    int steps, planes;
+    size_t bytes, cursor = 0;
+    char *base = nullptr;
+
+    explicit Reader(const char *path) : file(path, std::ios::binary | std::ios::ate) {
+        if (!file) throw std::runtime_error("Cannot open model");
+        file.exceptions(std::ios::badbit | std::ios::failbit);
+        auto length = file.tellg();
+        file.seekg(0);
+        char magic[8];
+        file.read(magic, 8);
+        file.read(reinterpret_cast<char *>(&steps), 4);
+        file.read(reinterpret_cast<char *>(&planes), 4);
+        if (std::memcmp(magic, "FLUNG01", 8) || (steps != 16 && steps != 32 && steps != 64)
+            || (planes != 1 && planes != 2)) throw std::runtime_error("Invalid model header");
+        size_t layer = (6ul * D * (steps+1) + 128) * 2 + (4ul*D + 3ul*M)*D/16*6*planes;
+        bytes = L*layer + (2ul*D*D + D + 2ul*V*D + V)*2;
+        if (size_t(length) != bytes + 16) throw std::runtime_error("Incorrect model size");
+    }
+    void upload(char *target) {
+        base = target;
+        std::vector<char> page(16 << 20);
+        for (size_t offset = 0; offset < bytes; offset += page.size()) {
+            size_t n = std::min(bytes-offset, page.size());
+            file.read(page.data(), n);
+            check(hipMemcpy(target+offset, page.data(), n, hipMemcpyHostToDevice));
+        }
+    }
+    template<class A = H> const A *take(size_t n) {
+        const A *p = reinterpret_cast<const A *>(base + cursor);
+        cursor += n * sizeof(A);
+        if (cursor > bytes) throw std::runtime_error("Invalid tensor extent");
+        return p;
+    }
+    Matrix matrix(int n, int k) {
+        Matrix w{};
+        for (int i = 0; i < planes; ++i) {
+            w.word[i] = take<uint32_t>(n*k/16);
+            w.scale[i] = take(n*k/16);
+        }
+        return w;
+    }
+};
+
+struct Layer {
+    const H *attn, *mlp, *scale;
+    Matrix qkv, proj, up, down;
+};
+
+struct Cache {
+    int capacity, pad;
+    Buffer<H> kv, scores;
+    Cache(int prompt, int budget) : capacity(prompt+budget), pad((T-prompt%T)%T),
+        kv(2ul*L*capacity*D), scores(Heads*T*capacity) {}
+};
+
+struct Engine {
+    Buffer<char> weights;
+    Layer layers[L];
+    const H *input, *in_bias, *output, *out_bias, *embed;
+    int steps, planes;
+    rocblas_handle handle;
+    Buffer<float> x{T*D};
+    Buffer<H> y{T*D}, branch{T*D}, wide{T*2*M}, inner{T*M};
+    const char *trace = std::getenv("FLUNG_TRACE");
+    Buffer<H> query{T*D}, context{T*D}, hint{T*D}, logits{T*V};
+    Buffer<int> ids{T}, indices{T*V}, counts{T};
+    Buffer<float> mass{T*V};
+
+    explicit Engine(Reader &r) : weights(r.bytes), steps(r.steps), planes(r.planes) {
+        r.upload(weights);
+        for (Layer &l : layers) {
+            l.attn = r.take((steps+1)*3*D);
+            l.mlp = r.take((steps+1)*3*D);
+            l.scale = r.take(128);
+            l.qkv = r.matrix(3*D, D);
+            l.proj = r.matrix(D, D);
+            l.up = r.matrix(2*M, D);
+            l.down = r.matrix(D, M);
+        }
+        input = r.take(2*D*D);
+        in_bias = r.take(D);
+        output = r.take(V*D);
+        out_bias = r.take(V);
+        embed = r.take(V*D);
+        if (r.cursor != r.bytes) throw std::runtime_error("Unused model data");
+        check(rocblas_create_handle(&handle));
+    }
+    ~Engine() { rocblas_destroy_handle(handle); }
+
+    static constexpr auto half = rocblas_datatype_f16_r;
+    static constexpr auto fp32 = rocblas_datatype_f32_r;
+    static constexpr auto trans = rocblas_operation_transpose;
+    static constexpr auto plain = rocblas_operation_none;
+
+    void dense(int m, int n, int k, const H *src, const H *w, const H *b, H *dst) {
+        float one = 1, zero = 0;
+        check(rocblas_gemm_ex(handle, trans, plain, n, m, k, &one, w, half, k, src, half, k,
+              &zero, dst, half, n, dst, half, n, fp32, rocblas_gemm_algo_standard, 0, 0));
+        bias<<<m*n/128, 128>>>(dst, b, n);
+    }
+
+    void attend(Cache &cache, H *key, H *value, int m, int n) {
+        float one = 1, zero = 0, inv = .125f;
+        int stride = cache.capacity*64;
+        H *s = cache.scores;
+        check(rocblas_gemm_strided_batched_ex(handle, trans, plain, n, m, 64, &inv,
+            key, half, 64, stride, query.data, half, 64, m*64, &zero,
+            s, half, n, m*n, s, half, n, m*n, Heads, fp32, rocblas_gemm_algo_standard, 0, 0));
+        softmax<<<Heads*m, Threads>>>(s, n);
+        check(rocblas_gemm_strided_batched_ex(handle, plain, plain, 64, m, n, &one,
+            value, half, 64, stride, s, half, n, m*n, &zero, context.data, half, 64, m*64,
+            context.data, half, 64, m*64, Heads, fp32, rocblas_gemm_algo_standard, 0, 0));
+        transpose_heads<<<m*D/Threads, Threads>>>(context.data, y.data, m);
+    }
+
+    template<int P> void forward(Cache &cache, int start, int m, int step, uint32_t seed) {
+        float dt = .99f / steps;
+        float sigma = 1 - (1 - 5*dt) * (step-1)*dt;
+        state<<<m*D/Threads, Threads>>>(wide.data, embed, hint.data, step ? nullptr : ids.data, sigma, seed);
+        dense(m, D, 2*D, wide, input, in_bias, branch);
+        const H *gate = nullptr;
+        for (int i = 0; i < L; ++i) {
+            const Layer &l = layers[i];
+            const H *a = l.attn + step*3*D, *b = l.mlp + step*3*D;
+            norm<<<m, Threads>>>(x.data, y.data, branch.data, gate, a);
+            launch<P>(y, l.qkv, wide, m, 3*D, D);
+            H *key = cache.kv.data + 2ul*i*cache.capacity*D;
+            H *value = key + cache.capacity*D;
+            prepare<<<m*Heads, 32>>>(wide.data, query.data, key, value, l.scale,
+                                      start, start+cache.pad, cache.capacity, m);
+            if (!step && i == L-1) return;
+            attend(cache, key, value, m, start+m);
+            launch<P>(y, l.proj, branch, m, D, D);
+            norm<<<m, Threads>>>(x.data, y.data, branch.data, a+2*D, b);
+            launch<P>(y, l.up, wide, m, 2*M, D);
+            swiglu<<<m*M/128, 128>>>(wide.data, inner.data);
+            launch<P>(inner, l.down, branch, m, D, M);
+            gate = b+2*D;
+        }
+        norm<<<m, Threads>>>(x.data, y.data, branch.data, gate, nullptr);
+        norm<<<m, Threads>>>(x.data, branch.data, y.data, nullptr, nullptr);
+        dense(m, V, D, branch, output, out_bias, logits);
+        if (trace) {
+            std::vector<H> host(m*V);
+            check(hipMemcpy(host.data(), logits, m*V*sizeof(H), hipMemcpyDeviceToHost));
+            std::ofstream file(trace, std::ios::binary);
+            file.exceptions(std::ios::failbit | std::ios::badbit);
+            file.write(reinterpret_cast<const char *>(host.data()), m*V*sizeof(H));
+            file.close();
+            trace = nullptr;
+        }
+        nucleus<<<m, Threads>>>(logits.data, ids.data, indices.data, mass.data, counts.data);
+        expectation<<<m*D/Threads, Threads>>>(embed, hint.data, indices.data, mass.data, counts.data);
+    }
+
+    using Clock = std::chrono::steady_clock;
+    static Clock::time_point sync() {
+        check(hipGetLastError());
+        check(hipDeviceSynchronize());
+        return Clock::now();
+    }
+
+    template<int P> void generate(const std::vector<int> &prompt, int budget, uint32_t seed) {
+        int length = int(prompt.size());
+        Cache cache(length, budget);
+        auto begin = sync();
+        for (int start = 0; start < length;) {
+            int m = start == 0 ? T-cache.pad : T;
+            check(hipMemcpy(ids, prompt.data()+start, m*sizeof(int), hipMemcpyHostToDevice));
+            forward<P>(cache, start, m, 0, 0);
+            start += m;
+        }
+        auto ready = sync();
+        std::vector<int> reply;
+        int calls = 0, evaluated = 0;
+        for (int pos = 0; pos < budget; pos += T) {
+            int m = std::min(T, budget-pos);
+            std::array<int, T> prev{}, current{};
+            check(hipMemsetAsync(hint, 0, m*D*sizeof(H)));
+            int unchanged = 0;
+            for (int step = 1; step <= steps; ++step) {
+                forward<P>(cache, length+pos, m, step, seed);
+                seed += 2*T*D;
+                ++calls;
+                check(hipGetLastError());
+                check(hipMemcpy(current.data(), ids, m*sizeof(int), hipMemcpyDeviceToHost));
+                if (*std::min_element(current.begin(), current.begin()+m) < 0)
+                    throw std::runtime_error("Nonfinite logits");
+                unchanged = step > 1 && prev == current ? unchanged+1 : 0;
+                if (unchanged >= 4) break;
+                prev = current;
+            }
+            evaluated += m;
+            auto end = std::find(current.begin(), current.begin()+m, 151645);
+            reply.insert(reply.end(), current.begin(), end);
+            if (end != current.begin()+m || evaluated == budget) break;
+            forward<P>(cache, length+pos, m, 0, 0);
+        }
+        auto done = sync();
+        double pre = std::chrono::duration<double>(ready-begin).count();
+        double gen = std::chrono::duration<double>(done-ready).count();
+        std::fprintf(stderr, "planes=%d prompt=%d prefill_ms=%.2f prompt/s=%.2f calls=%d "
+                     "decode_ms=%.2f positions=%d positions/s=%.2f reply=%zu reply/s=%.2f\n",
+                     P, length, pre*1000, length/pre, calls, gen*1000, evaluated, evaluated/gen,
+                     reply.size(), reply.size()/gen);
+        for (int id : reply) std::cout << id << ' ';
+        std::cout << std::endl;
+    }
+
+    void request(const std::string &line) {
+        std::istringstream in(line);
+        int p, budget, token;
+        uint32_t seed;
+        if (!(in >> p >> budget >> seed) || p < 1 || p > planes || budget < 1 || budget >= Limit)
+            throw std::runtime_error("Expected plane count, token budget and seed");
+        std::vector<int> prompt;
+        while (in >> std::ws && !in.eof()) {
+            if (!(in >> token) || token < 0 || token >= V || prompt.size() >= size_t(Limit-budget))
+                throw std::runtime_error("Invalid token or context length");
+            prompt.push_back(token);
+        }
+        if (prompt.empty()) throw std::runtime_error("Empty prompt");
+        if (p == 1) generate<1>(prompt, budget, seed);
+        else generate<2>(prompt, budget, seed);
+    }
+};
+} // namespace flung
+
+int main(int argc, char **argv) try {
+    if (argc != 3) throw std::runtime_error("Usage: flung model.bin requests.txt");
+    flung::Reader reader(argv[1]);
+    flung::Engine engine(reader);
+    std::ifstream requests(argv[2]);
+    if (!requests) throw std::runtime_error("Cannot open requests");
+    std::string line;
+    while (std::getline(requests, line)) engine.request(line);
+    if (requests.bad()) throw std::runtime_error("Error reading requests");
+    return 0;
+} catch (const std::exception &e) {
+    std::cerr << e.what() << '\n';
+    return 1;
+}
