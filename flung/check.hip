@@ -138,11 +138,32 @@ template<int P, int T, int W, int Split = 0> void test(int n, int k, int m = 128
     check(hipFree(output));
 }
 
+// Put the exceptional scale in the last group of the last word.
+void check_scale(float last, int expected) {
+    auto words = copy(std::vector<uint32_t>(256));
+    std::vector<H> scales(1024, 32752);
+    scales.back() = H(last);
+    auto device = copy(scales);
+    auto overflow = copy(std::vector<int>{0});
+    recode<<<1, 256>>>(words, device, overflow);
+    int status;
+    check(hipMemcpy(&status, overflow, sizeof(int), hipMemcpyDeviceToHost));
+    check(hipFree(words));
+    check(hipFree(device));
+    check(hipFree(overflow));
+    if (status != expected) throw std::runtime_error("Incorrect scale overflow flag");
+}
+
 int main() try {
     hipDeviceProp_t prop;
     check(hipGetDeviceProperties(&prop, 0));
     if (std::string(prop.gcnArchName).substr(0, 7) != "gfx1101") return 2;
     printf("%s\n", prop.name);
+    check_scale(-32752, 0);
+    check_scale(32768, 1);
+    check_scale(-32768, 1);
+    check_scale(INFINITY, 1);
+    check_scale(NAN, 1);
     test<1,8,8>(256, 128);
     test<2,8,8>(256, 128);
     test<1,8,8>(19200, 3584);
