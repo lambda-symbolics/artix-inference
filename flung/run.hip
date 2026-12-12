@@ -18,6 +18,32 @@ namespace flung {
 constexpr int D = 3584, M = 9600, V = 151936, L = 34, T = 128, Heads = 56, Limit = 16384;
 constexpr int Threads = 256;
 
+struct ContextOptions {
+    bool sparse = false, q8 = false;
+    float position_scale = 1, log_theta = 13.28771238f;
+
+    ContextOptions() {
+        const char *text = std::getenv("FLUNG_CONTEXT");
+        if (!text) return;
+        std::istringstream input(text);
+        std::string option;
+        bool scaled = false;
+        while (std::getline(input, option, ',')) {
+            if (option == "ring") sparse = true;
+            else if (option == "q8") q8 = true;
+            else if (!scaled && option == "linear4") {
+                position_scale = .25f;
+                scaled = true;
+            } else if (!scaled && option == "ntk4") {
+                log_theta += 2.f * 32 / 31;
+                scaled = true;
+            } else throw std::runtime_error("Invalid FLUNG_CONTEXT option: " + option);
+        }
+    }
+
+    int limit() const { return sparse ? 176128 : Limit; }
+};
+
 void check(hipError_t e) {
     if (e != hipSuccess) throw std::runtime_error(hipGetErrorString(e));
 }
@@ -93,7 +119,8 @@ __global__ void swiglu(const H *x, H *y, bool packed) {
 
 // One wave handles a complete head. Only clean blocks advance the cache cursor.
 __global__ void prepare(const H *qkv, H *query, H *key, H *value, const H *scale,
-                        int start, int position, int capacity, int count, const float *parts) {
+                        int start, int position, int capacity, int count, const float *parts,
+                        float position_scale, float log_theta) {
     auto load = [&](int i) {
         return parts ? H(.5f * (parts[i] + parts[i + T*3*D])) : qkv[i];
     };
@@ -101,7 +128,7 @@ __global__ void prepare(const H *qkv, H *query, H *key, H *value, const H *scale
     int base = r*3*D + h*64 + lane*2;
     int dst = (h * capacity + start + r)*64 + lane*2;
     float s, c;
-    sincosf((position + r) * exp2f(-13.28771238f * lane / 32), &s, &c);
+    sincosf((position + r) * position_scale * exp2f(-log_theta * lane / 32), &s, &c);
     for (int j = 0; j < 2; ++j) {
         float a = load(base+j*D), b = load(base+j*D+1);
         float sq = a*a + b*b;
@@ -302,6 +329,7 @@ __global__ void expectation(const H *embed, H *hint, const int *indices, const f
 template<class A> struct Buffer {
     A *data = nullptr;
     explicit Buffer(size_t n) {
+        if (!n) return;
         size_t free, total;
         check(hipMemGetInfo(&free, &total));
         if (free < n * sizeof(A) + (640ul << 20)) throw std::runtime_error("Insufficient GPU memory");
@@ -372,11 +400,54 @@ struct Layer {
     Matrix qkv, proj, up, down;
 };
 
+// Store one scale per token and head. Quantize keys after rotation.
+struct Q8Head {
+    int8_t data[64];
+    float scale;
+};
+
+__global__ void compress(const H *src, Q8Head *dst, int start, int capacity) {
+    int index = blockIdx.y*capacity + start + blockIdx.x;
+    int lane = threadIdx.x;
+    float a = src[index*64 + lane*2], b = src[index*64 + lane*2+1];
+    float peak = fmaxf(fabsf(a), fabsf(b));
+    for (int i = 16; i; i >>= 1) peak = fmaxf(peak, __shfl_xor(peak, i, 32));
+    float inv = peak ? 127.f / peak : 0;
+    if (!lane) dst[index].scale = peak / 127.f;
+    dst[index].data[lane*2] = int8_t(roundf(a * inv));
+    dst[index].data[lane*2+1] = int8_t(roundf(b * inv));
+}
+
+__global__ void expand(const Q8Head *src, H *dst, int capacity) {
+    int index = blockIdx.y*capacity + blockIdx.x;
+    int lane = threadIdx.x;
+    float scale = src[index].scale;
+    dst[index*64 + lane*2] = H(scale * src[index].data[lane*2]);
+    dst[index*64 + lane*2+1] = H(scale * src[index].data[lane*2+1]);
+}
+
 struct Cache {
-    int capacity, pad;
+    static constexpr int Recent = 7*T;
+    int pad, first, capacity;
     Buffer<H> kv, scores;
-    Cache(int prompt, int budget) : capacity(prompt+budget), pad((T-prompt%T)%T),
-        kv(2ul*L*capacity*D), scores(Heads*T*capacity) {}
+    Buffer<Q8Head> packed;
+
+    Cache(int prompt, int budget, const ContextOptions &options) :
+        pad((T-prompt%T)%T), first(T-pad),
+        capacity(options.sparse ? std::min(first+Recent, prompt+budget) : prompt+budget),
+        kv(2ul*(options.q8 ? 1 : L)*capacity*D), scores(Heads*T*capacity),
+        packed(options.q8 ? 2ul*L*capacity*Heads : 0) {}
+
+    // Keep the first block. Reuse the same slots for every step of a noisy block.
+    int slot(int start) const {
+        return start < capacity ? start : first + (start-first)%Recent;
+    }
+
+    void roundtrip(H *key, int layer, int offset, int m, int n) {
+        Q8Head *store = packed.data + 2ul*layer*capacity*Heads;
+        compress<<<dim3(m, 2*Heads), 32>>>(key, store, offset, capacity);
+        expand<<<dim3(n, 2*Heads), 32>>>(store, key, capacity);
+    }
 };
 
 // Sample step three of full blocks near the start of the sequence.
@@ -418,6 +489,7 @@ struct StepProfile {
 };
 
 struct Engine {
+    ContextOptions options;
     Buffer<char> weights;
     Layer layers[L];
     const H *input, *in_bias, *output, *out_bias, *embed;
@@ -530,6 +602,7 @@ struct Engine {
         const H *gate = nullptr;
         bool full = P == 4 && m == T;
         const float *partial_branch = full ? parts.data : nullptr;
+        int offset = cache.slot(start), width = std::min(start+m, cache.capacity);
         for (int i = 0; i < L; ++i) {
             const Layer &l = layers[i];
             const H *a = l.attn + step*3*D, *b = l.mlp + step*3*D;
@@ -537,12 +610,14 @@ struct Engine {
             profile.mark(StepProfile::other);
             project<P>(y, l.qkv, wide, m, 3*D, D);
             profile.mark(StepProfile::qkv);
-            H *key = cache.kv.data + 2ul*i*cache.capacity*D;
+            H *key = cache.kv.data + (options.q8 ? 0 : 2ul*i*cache.capacity*D);
             H *value = key + cache.capacity*D;
             prepare<<<m*Heads, 32>>>(wide.data, query.data, key, value, l.scale,
-                                     start, start+cache.pad, cache.capacity, m, full ? parts.data : nullptr);
+                                     offset, start+cache.pad, cache.capacity, m, full ? parts.data : nullptr,
+                                     options.position_scale, options.log_theta);
+            if (options.q8) cache.roundtrip(key, i, offset, m, width);
             if (!step && i == L-1) return;
-            attend(cache, key, value, m, start+m);
+            attend(cache, key, value, m, width);
             profile.mark(StepProfile::attention);
             project<P>(y, l.proj, branch, m, D, D);
             profile.mark(StepProfile::proj);
@@ -588,7 +663,7 @@ struct Engine {
 
     template<int P> void generate(const std::vector<int> &prompt, int budget, uint32_t seed) {
         int length = int(prompt.size());
-        Cache cache(length, budget);
+        Cache cache(length, budget, options);
         auto begin = sync();
         for (int start = 0; start < length;) {
             int m = start == 0 ? T-cache.pad : T;
@@ -637,11 +712,11 @@ struct Engine {
         std::istringstream in(line);
         int p, budget, token;
         uint32_t seed;
-        if (!(in >> p >> budget >> seed) || p < 1 || p > planes || budget < 1 || budget >= Limit)
+        if (!(in >> p >> budget >> seed) || p < 1 || p > planes || budget < 1 || budget >= options.limit())
             throw std::runtime_error("Expected plane count, token budget and seed");
         std::vector<int> prompt;
         while (in >> std::ws && !in.eof()) {
-            if (!(in >> token) || token < 0 || token >= V || prompt.size() >= size_t(Limit-budget))
+            if (!(in >> token) || token < 0 || token >= V || prompt.size() >= size_t(options.limit()-budget))
                 throw std::runtime_error("Invalid token or context length");
             prompt.push_back(token);
         }
