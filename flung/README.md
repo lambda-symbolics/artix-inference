@@ -182,6 +182,17 @@ I recoded the trits once on upload. I used the top two bits of each FP16 value t
 
 I got identical token IDs for all 13 requests across the four processes. The first-step logits and embedding expectation on the warmup were byte-for-byte identical. All 128 top predictions matched PyTorch. The relative L2 errors were 0.00392 for the logits and 0.0000181 for the expectation.
 
+### Sampler and normalization
+
+I repeated the comparison against `944ebe9` after two more changes. In `1174edf` I counted the sampler offsets in parallel. In `74c60fe` I combined the four partial sums for the attention and SwiGLU outputs during normalization. I added them in the same order and rounded to FP16 before applying the gate.
+
+| Build | Pooled positions/s | Pooled reply tokens/s | Median reply tokens/s |
+|---|---:|---:|---:|
+| `944ebe9` | 87.45 | 72.08 | 85.20 |
+| `74c60fe` | 103.61 | 85.40 | 101.19 |
+
+I measured 101.37 and 101.00 reply tokens/s for seed 1973, 53.11 and 53.00 for seed 100, and 101.98 and 101.86 for seed 200. All 13 replies and the first-step trace matched byte for byte across the four processes. All 128 top predictions matched PyTorch.
+
 ## Reproduce the probes
 
 ```sh
