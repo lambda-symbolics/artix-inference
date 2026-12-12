@@ -160,6 +160,28 @@ I got identical reply IDs across builds and repetitions. At all three budgets th
 
 On the 96-token warmup, all 96 first-step top predictions matched PyTorch. Relative L2 error was 0.00410 for the logits and 0.0000125 for the embedding expectation.
 
+## Full blocks after the changes to prefill
+
+I compared `944ebe9` and `0748a72` on the RX 7800 XT. I ran the default probes in four fresh processes in this order: old, new, new, old. I used the same group-4 `fine.bin` at 32 steps. Both builds used the short prefill for the 25-token story prompt. The earlier 87.8 positions/s run predates that change and had different reply lengths.
+
+For each seed I timed two decodes per build. Each took 64 denoising passes over two blocks of 128 positions. Here are the mean rates after prefill:
+
+| Seed | Reply tokens | Old reply tokens/s | New reply tokens/s | Old positions/s | New positions/s |
+|---:|---:|---:|---:|---:|---:|
+| 1973 | 250 | 85.14 | 100.43 | 87.18 | 102.84 |
+| 100 | 131 | 44.79 | 52.69 | 87.53 | 102.95 |
+| 200 | 252 | 86.03 | 101.22 | 87.40 | 102.83 |
+
+Across the six decodes per build, throughput rose from 87.37 to 102.87 positions/s. I counted 1,266 reply tokens in 1,536 positions. The pooled rate rose from 72.01 to 84.79 reply tokens/s and the median from 85.14 to 100.43. At seed 100 I decoded all 128 positions of the second block for just three reply tokens.
+
+I recoded the trits once on upload. I used the top two bits of each FP16 value to represent -2, 0 and 2, then halved the FP32 sum before rounding. I read adjacent channels together in each lane. I also made three changes outside the matrix kernels:
+
+1. I packed the inputs during normalization, head transposition and SwiGLU.
+2. I combined the two QKV sums during head preparation.
+3. I reused the exponentials in short softmax rows.
+
+I got identical token IDs for all 13 requests across the four processes. The first-step logits and embedding expectation on the warmup were byte-for-byte identical. All 128 top predictions matched PyTorch. The relative L2 errors were 0.00392 for the logits and 0.0000181 for the expectation.
+
 ## Reproduce the probes
 
 ```sh
