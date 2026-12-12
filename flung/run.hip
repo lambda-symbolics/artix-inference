@@ -445,6 +445,18 @@ __global__ void expand(const Q8Head *src, H *dst, int capacity) {
     dst[index*64 + lane*2+1] = H(scale * src[index].data[lane*2+1]);
 }
 
+// Denoise shorter reply blocks without changing the prompt grid.
+int reply_block(std::istream &in, bool sparse) {
+    in >> std::ws;
+    if (in.peek() != ':') return T;
+    if (sparse) throw std::runtime_error("Use dense attention for short reply blocks");
+    std::string field;
+    in >> field;
+    if (field == ":64") return 64;
+    if (field == ":32") return 32;
+    throw std::runtime_error("Expected :32 or :64 after the seed");
+}
+
 // An optional @offset after the seed selects the first token of the saved span.
 int read_offset(std::istream &in, bool recall) {
     in >> std::ws;
@@ -784,7 +796,8 @@ struct Engine {
         return Clock::now();
     }
 
-    template<int P> void generate(const std::vector<int> &prompt, int budget, uint32_t seed, int offset) {
+    template<int P> void generate(const std::vector<int> &prompt, int budget, uint32_t seed,
+                                  int offset, int block) {
         int length = int(prompt.size());
         Cache cache(length, budget, options);
         auto begin = sync();
@@ -819,8 +832,8 @@ struct Engine {
         auto ready = sync();
         std::vector<int> reply;
         int calls = 0, evaluated = 0;
-        for (int pos = 0; pos < budget; pos += T) {
-            int m = std::min(T, budget-pos);
+        for (int pos = 0; pos < budget; pos += block) {
+            int m = std::min(block, budget-pos);
             std::array<int, T> prev{}, current{};
             check(hipMemsetAsync(hint, 0, m*D*sizeof(H)));
             int unchanged = 0;
@@ -861,6 +874,7 @@ struct Engine {
         uint32_t seed;
         if (!(in >> p >> budget >> seed) || p < 1 || p > planes || budget < 1 || budget >= options.limit())
             throw std::runtime_error("Expected plane count, token budget and seed");
+        int block = reply_block(in, options.sparse);
         int offset = read_offset(in, options.recall);
         std::vector<int> prompt;
         while (in >> std::ws && !in.eof()) {
@@ -869,9 +883,9 @@ struct Engine {
             prompt.push_back(token);
         }
         if (prompt.empty()) throw std::runtime_error("Empty prompt");
-        if (small_groups) generate<4>(prompt, budget, seed, offset);
-        else if (p == 1) generate<1>(prompt, budget, seed, offset);
-        else generate<2>(prompt, budget, seed, offset);
+        if (small_groups) generate<4>(prompt, budget, seed, offset, block);
+        else if (p == 1) generate<1>(prompt, budget, seed, offset, block);
+        else generate<2>(prompt, budget, seed, offset, block);
     }
 };
 } // namespace flung

@@ -16,6 +16,8 @@ def main():
     parser.add_argument('--seed', type=int, default=1973)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--decode', action='store_true')
+    mode.add_argument('--block', type=int, choices=[32, 64],
+                      help='Denoise the reply in shorter blocks with dense attention')
     mode.add_argument('--guide', nargs='+', type=Path, metavar='FILE',
                       help='Include all files and use line search for recall')
     args = parser.parse_args()
@@ -49,8 +51,12 @@ def main():
         prompt = encode(prefix + message + suffix)
     if not 1 <= args.budget <= limit - len(prompt) or not 0 <= args.seed < 2**32:
         parser.error(f'Use at most {limit} tokens for the prompt and reply, and an unsigned 32-bit seed')
-    hint = [] if offset is None else [f'@{offset}']
-    print(args.planes, args.budget, args.seed, *hint, *prompt)
+    field = []
+    if args.block:
+        field.append(f':{args.block}')
+    elif offset is not None:
+        field.append(f'@{offset}')
+    print(args.planes, args.budget, args.seed, *field, *prompt)
 
 
 if __name__ == '__main__':
