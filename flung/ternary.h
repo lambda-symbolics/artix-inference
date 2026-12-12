@@ -91,4 +91,62 @@ inline void launch(const H *x, Matrix w, H *y, int m, int n, int k) {
     dim3 grid(n / (16 * Waves), (m + Tiles * 16 - 1) / (Tiles * 16));
     multiply<Planes, Tiles, Waves><<<grid, 32 * Waves>>>(x, w, y, n, k);
 }
+
+// Stage 16-element vectors in reduction order for independent waves.
+__global__ void reorder(const H16 *x, H16 *packed, int m, int groups) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    packed[(i % groups)*m + i/groups] = x[i];
+}
+
+// One wave owns a tile. Split the reduction for narrow projections so more
+// waves can run at once. Round to half only after combining the partial sums.
+template<int Split>
+__global__ void wave(const H16 *__restrict__ x, Matrix w, H *__restrict__ y,
+                     int m, int n, int k, float *parts) {
+    constexpr int Rows = 4, Cols = 2;
+    int lane = threadIdx.x, row = lane % 16;
+    int base = blockIdx.y * Rows * 16;
+    int col = blockIdx.x * Cols * 16 + row;
+    F8 accum[Rows][Cols] = {};
+    int groups = k / (16 * Split);
+    int start = blockIdx.z * groups;
+    #pragma unroll 4
+    for (int g = start; g < start + groups; ++g) {
+        H16 a[Rows];
+        #pragma unroll
+        for (int i = 0; i < Rows; ++i) a[i] = x[g*m + base + i*16 + row];
+        #pragma unroll
+        for (int j = 0; j < Cols; ++j) {
+            H16 b = unpack<4>(w, g*n + col + j*16);
+            #pragma unroll
+            for (int i = 0; i < Rows; ++i)
+                accum[i][j] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a[i], b, accum[i][j]);
+        }
+    }
+    #pragma unroll
+    for (int i = 0; i < Rows; ++i)
+        #pragma unroll
+        for (int j = 0; j < Cols; ++j)
+            #pragma unroll
+            for (int l = 0; l < 8; ++l) {
+                int p = (base + i*16 + l*2 + lane/16)*n + col + j*16;
+                if constexpr (Split == 1) y[p] = H(accum[i][j][l]);
+                else parts[blockIdx.z*m*n + p] = accum[i][j][l];
+            }
+}
+
+template<int Split> __global__ void combine(const float *parts, H *y, int size) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    float a = parts[i];
+    for (int j = 1; j < Split; ++j) a += parts[j*size+i];
+    y[i] = H(a);
+}
+
+template<int Split>
+inline void project_tile(const H *src, Matrix w, H *dst, int m, int n, int k,
+                         H16 *packed, float *parts) {
+    reorder<<<m*k/16/128, 128>>>(reinterpret_cast<const H16 *>(src), packed, m, k/16);
+    wave<Split><<<dim3(n/32, m/64, Split), 32>>>(packed, w, dst, m, n, k, parts);
+    if constexpr (Split > 1) combine<Split><<<m*n/256, 256>>>(parts, dst, m*n);
+}
 } // namespace flung

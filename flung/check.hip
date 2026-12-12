@@ -18,7 +18,39 @@ template<class T> T *copy(const std::vector<T> &host) {
     return gpu;
 }
 
-template<int P, int T, int W> void test(int n, int k, int m = 128) {
+// Compare sign selection and a single scale per group against WMMA.
+// Each lane reuses the same 16 trits across eight tokens.
+__global__ void signed_sum(const H16 *x, Matrix w, H *y, int n, int k) {
+    int col = blockIdx.x * blockDim.x + threadIdx.x;
+    int base = blockIdx.y * 8;
+    float accum[8] = {};
+    for (int g = 0; g < k/16; ++g) {
+        int p = g*n + col;
+        uint32_t bits = w.word[0][p];
+        H4 scales = reinterpret_cast<const H4 *>(w.scale[0])[p];
+        #pragma unroll
+        for (int i = 0; i < 8; ++i) {
+            H16 v = x[(base+i)*(k/16)+g];
+            #pragma unroll
+            for (int group = 0; group < 4; ++group) {
+                float total = 0;
+                #pragma unroll
+                for (int j = 0; j < 4; ++j) {
+                    int a = group*4+j;
+                    int code = (bits >> ((a/2)*2 + (a%2)*16)) & 3;
+                    float value = v[a];
+                    total += code == 1 ? 0.f : (code == 2 ? value : -value);
+                }
+                accum[i] += total * float(scales[group]);
+            }
+        }
+    }
+    for (int i = 0; i < 8; ++i) y[(base+i)*n+col] = H(accum[i]);
+}
+
+// Split = 0 selects the shared tile, -1 selects direct signed additions.
+template<int P, int T, int W, int Split = 0> void test(int n, int k, int m = 128) {
+    static_assert(!Split || P == 4);
     constexpr int planes = P == 4 ? 1 : P, scales = P == 4 ? 4 : 1;
     std::mt19937 rng(173);
     std::vector<H> x(m*k), y(m*n);
@@ -36,7 +68,15 @@ template<int P, int T, int W> void test(int n, int k, int m = 128) {
         w.scale[p] = copy(scale[p]);
     }
     H *input = copy(x), *output = copy(y);
-    auto op = [&] { launch<P,T,W>(input, w, output, m, n, k); };
+    H *scratch = Split > 0 ? copy(x) : nullptr;
+    float *parts = Split > 1 ? copy(std::vector<float>(m*n*Split)) : nullptr;
+    auto op = [&] {
+        if constexpr (Split < 0) {
+            signed_sum<<<dim3(n/128, m/8), 128>>>(reinterpret_cast<H16 *>(input), w, output, n, k);
+        } else if constexpr (Split > 0) {
+            project_tile<Split>(input, w, output, m, n, k, reinterpret_cast<H16 *>(scratch), parts);
+        } else launch<P,T,W>(input, w, output, m, n, k);
+    };
     op();
     check(hipMemcpy(y.data(), output, y.size()*sizeof(H), hipMemcpyDeviceToHost));
     for (int i = 0; i < (k == 128 ? m*n : 1024); ++i) {
@@ -56,7 +96,7 @@ template<int P, int T, int W> void test(int n, int k, int m = 128) {
         if (H(dot) != y[idx]) {
             fprintf(stderr, "layout=%d tile=%dx%d M=%d N=%d K=%d index=%d GPU=%g CPU=%g\n",
                     P, T*16, W*16, m, n, k, idx, double(y[idx]), double(H(dot)));
-            throw std::runtime_error("WMMA mismatch");
+            throw std::runtime_error("Projection mismatch");
         }
     }
     hipEvent_t a, b;
@@ -73,7 +113,10 @@ template<int P, int T, int W> void test(int n, int k, int m = 128) {
         times.push_back(ms / 10);
     }
     std::sort(times.begin(), times.end());
-    printf("layout=%d tile=%dx%d M=%d N=%d K=%d %.3f ms %.2f TFLOP/s\n", P,T*16,W*16,m,n,k,
+    if (Split < 0) printf("signed sum ");
+    else if (Split > 0) printf("wave split=%d ", Split);
+    else printf("shared tile=%dx%d ", T*16, W*16);
+    printf("layout=%d M=%d N=%d K=%d %.3f ms %.2f dense TFLOP/s\n", P, m, n, k,
            times[3], 2.0*m*n*k / times[3] / 1e9);
     check(hipEventDestroy(a));
     check(hipEventDestroy(b));
@@ -81,6 +124,8 @@ template<int P, int T, int W> void test(int n, int k, int m = 128) {
         check(hipFree(const_cast<uint32_t *>(w.word[p])));
         check(hipFree(const_cast<H *>(w.scale[p])));
     }
+    if (parts) check(hipFree(parts));
+    if (scratch) check(hipFree(scratch));
     check(hipFree(input));
     check(hipFree(output));
 }
@@ -117,6 +162,15 @@ int main() try {
     test<4,2,4>(10752, 3584, 32);
     test<2,2,4>(3584, 9600, 32);
     test<1,2,4>(3584, 9600, 32);
+    test<4,4,2,1>(256, 128);
+    test<4,4,2,4>(256, 128);
+    test<4,4,2,1>(19200, 3584);
+    test<4,4,2,2>(10752, 3584);
+    test<4,4,2,4>(3584, 3584);
+    test<4,4,2,4>(3584, 9600);
+    test<4,1,1,-1>(256, 128);
+    test<4,1,1,-1>(3584, 3584);
+    test<4,1,1,-1>(19200, 3584);
 } catch (const std::exception &e) {
     fprintf(stderr, "%s\n", e.what());
     return 1;
