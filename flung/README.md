@@ -52,6 +52,10 @@ For dense attention, try `--block 64` or `--block 32` to generate shorter blocks
 
 With `FLUNG_CONTEXT=ring,q8,recall`, you can put a token offset between the seed and the first prompt ID. For example, use `@4096` to save the keys and values for prompt tokens 4,096 through 4,223. Count from zero. The 128 tokens must fit after the first block and before the last 896 tokens. For a prompt of length `n`, the first block has `1 + (n - 1) % 128` tokens. Omit the offset for automatic recall.
 
+Use `--temperature 0.5` to change the temperature during denoising. The default is 0.3. You can use values from 0.05 to 1. In a request file, put `^0.5` immediately before the first prompt ID, after any block size or offset.
+
+At each step I divide the logits by the temperature before I compute the probabilities. I use the top 90% of the probability mass to estimate the clean embedding for the next step. For the reply I use the token IDs that have the highest logits.
+
 ## How the fit works
 
 For each group, sort the magnitudes. For each possible number of nonzeros, square the sum of the largest magnitudes and divide by their count. Choose the largest score and use the mean of those magnitudes as the scale. This minimizes squared weight error before rounding. Next, hold the trits fixed and fit all scales of each output row jointly by preconditioned conjugate gradients. The objective is squared projection error on calibration activations plus a ridge penalty on the weight error.

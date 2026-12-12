@@ -18,6 +18,7 @@
 namespace flung {
 constexpr int D = 3584, M = 9600, V = 151936, L = 34, T = 128, Heads = 56, Limit = 16384;
 constexpr int Threads = 256;
+constexpr float DefaultTemperature = .3f;
 
 struct ContextOptions {
     bool sparse = false, q8 = false;
@@ -239,7 +240,9 @@ __device__ int preceding(int n, int *totals) {
 
 // Find the 90% nucleus by radix selection over the ordered half logits.
 // Compact the selected ids for a sparse expectation over the embedding table.
-__global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, int *count) {
+template<bool Default>
+__global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, int *count, float temperature) {
+    if constexpr (Default) temperature = DefaultTemperature;
     int r = blockIdx.x, t = threadIdx.x;
     const H *x = logits + r*V;
     float maxval = -INFINITY;
@@ -253,7 +256,7 @@ __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, in
     if (t == 0) ids[r] = top;
     float sum = 0;
     #pragma unroll 8
-    for (int i = t; i < V; i += Threads) sum += expf((float(x[i]) - mx) / .3f);
+    for (int i = t; i < V; i += Threads) sum += expf((float(x[i]) - mx) / temperature);
     float goal = .9f * reduce(sum);
     if (!isfinite(goal) || !isfinite(mx)) {
         if (!t) { count[r] = 0; ids[r] = -1; }
@@ -279,7 +282,7 @@ __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, in
             unsigned bits = __builtin_bit_cast(uint16_t, x[i]);
             unsigned key = bits ^ ((bits & 32768) ? 65535 : 32768);
             if ((key >> (shift+8)) == (unsigned(cut) >> (shift+8))) {
-                float p = expf((float(x[i]) - mx) / .3f);
+                float p = expf((float(x[i]) - mx) / temperature);
                 if (p >= 0.5f / unit) atomicAdd(hist + ((key >> shift) & 255), Mass(p*unit + .5f));
             }
         }
@@ -295,7 +298,7 @@ __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, in
     __shared__ int ties[Threads/32], offsets[Threads/32];
     int bits = cut ^ ((cut & 32768) ? 32768 : 65535);
     float threshold = __builtin_bit_cast(H, uint16_t(bits));
-    float edge = expf((threshold - mx) / .3f);
+    float edge = expf((threshold - mx) / temperature);
     int keep = max(1, int(ceilf(float(need) / (unit * fmaxf(edge, 1e-30f)))));
     constexpr int stripe = (V + Threads - 1) / Threads;
     int start = t*stripe, end = min(start + stripe, V);
@@ -324,7 +327,7 @@ __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, in
             float v = pair[j];
             if (v > threshold || (v == threshold && rank++ < keep)) {
                 indices[next] = 2*i+j;
-                float p = expf((v - mx) / .3f);
+                float p = expf((v - mx) / temperature);
                 sum += p;
                 mass[next++] = p;
             }
@@ -455,6 +458,20 @@ int reply_block(std::istream &in, bool sparse) {
     if (field == ":64") return 64;
     if (field == ":32") return 32;
     throw std::runtime_error("Expected :32 or :64 after the seed");
+}
+
+// Apply the temperature to the estimate of the clean embedding at each step.
+float read_temperature(std::istream &in) {
+    in >> std::ws;
+    if (in.peek() != '^') return DefaultTemperature;
+    std::string field;
+    in >> field;
+    const char *end = field.data()+field.size();
+    float value;
+    auto parsed = std::from_chars(field.data()+1, end, value);
+    if (parsed.ec != std::errc{} || parsed.ptr != end || !(value >= .05f && value <= 1.f))
+        throw std::runtime_error("Expected ^ followed by a temperature from 0.05 to 1");
+    return value;
 }
 
 // An optional @offset after the seed selects the first token of the saved span.
@@ -621,6 +638,7 @@ struct StepProfile {
 
 struct Engine {
     ContextOptions options;
+    float temperature = DefaultTemperature;
     Buffer<char> weights;
     Layer layers[L];
     const H *input, *in_bias, *output, *out_bias, *embed;
@@ -769,7 +787,10 @@ struct Engine {
         norm<<<m, Threads>>>(x.data, branch.data, y.data, nullptr, nullptr);
         dense(m, V, D, branch, output, out_bias, logits);
         profile.mark(StepProfile::head);
-        nucleus<<<m, Threads>>>(logits.data, ids.data, indices.data, mass.data, counts.data);
+        if (temperature == DefaultTemperature)
+            nucleus<true><<<m, Threads>>>(logits.data, ids.data, indices.data, mass.data, counts.data, temperature);
+        else
+            nucleus<false><<<m, Threads>>>(logits.data, ids.data, indices.data, mass.data, counts.data, temperature);
         profile.mark(StepProfile::sample);
         expectation<<<m*D/Threads, Threads>>>(embed, hint.data, indices.data, mass.data, counts.data);
         if (profile.active) {
@@ -876,6 +897,7 @@ struct Engine {
             throw std::runtime_error("Expected plane count, token budget and seed");
         int block = reply_block(in, options.sparse);
         int offset = read_offset(in, options.recall);
+        temperature = read_temperature(in);
         std::vector<int> prompt;
         while (in >> std::ws && !in.eof()) {
             if (!(in >> token) || token < 0 || token >= V || prompt.size() >= size_t(options.limit()-budget))

@@ -25,6 +25,14 @@ def read_example(path):
     return text
 
 
+def temperature(text):
+    """Parse the temperature for the estimate of the clean embedding."""
+    value = float(text)
+    if not 0.05 <= value <= 1:
+        raise argparse.ArgumentTypeError('Use a temperature from 0.05 to 1')
+    return value
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('tokenizer')
@@ -32,6 +40,8 @@ def main():
     parser.add_argument('--planes', type=int, choices=[1, 2], default=1)
     parser.add_argument('--budget', type=int, default=128)
     parser.add_argument('--seed', type=int, default=1973)
+    parser.add_argument('--temperature', type=temperature,
+                        help='Set the temperature for denoising (0.05 to 1, default 0.3)')
     parser.add_argument('--example', nargs=2, type=Path, action='append', default=[],
                         metavar=('QUESTION', 'ANSWER'), help='Prepend a pair of example files')
     mode = parser.add_mutually_exclusive_group()
@@ -43,6 +53,8 @@ def main():
     args = parser.parse_args()
     if args.example and (args.guide or args.decode):
         parser.error('Use --example without --guide or --decode')
+    if args.temperature is not None and args.decode:
+        parser.error('Use --temperature without --decode')
     tokenizer = Tokenizer.from_file(args.tokenizer)
     if args.decode:
         for line in sys.stdin:
@@ -82,6 +94,8 @@ def main():
         field.append(f':{args.block}')
     elif offset is not None:
         field.append(f'@{offset}')
+    if args.temperature is not None:
+        field.append(f'^{args.temperature}')
     print(args.planes, args.budget, args.seed, *field, *prompt)
 
 
