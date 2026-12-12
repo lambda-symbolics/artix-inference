@@ -377,8 +377,8 @@ struct Engine {
     Buffer<float> x{T*D};
     Buffer<H> y{T*D}, branch{T*D}, wide{T*2*M}, inner{T*M};
     Buffer<H16> packed{T*M/16};
-    // Full QKV needs the most scratch, even with eight splits on short blocks.
-    Buffer<float> parts{2*T*3*D};
+    // Four QKV splits at 96 rows need more scratch than two at 128.
+    Buffer<float> parts{4*96*3*D};
     const char *trace = std::getenv("FLUNG_TRACE");
     StepProfile profile;
     bool profiling = std::getenv("FLUNG_PROFILE") != nullptr;
@@ -434,21 +434,24 @@ struct Engine {
         transpose_heads<<<m*D/Threads, Threads>>>(context.data, y.data, m);
     }
 
+    // Pad the inputs to a multiple of 32. Ignore outputs beyond the block.
+    template<int Height> void partial(const H *src, Matrix w, H *dst, int n, int k) {
+        constexpr int m = Height, Rows = Height/16;
+        constexpr int Cols = Height == 32 ? 1 : 2;
+        if (n == D) project_tile<8,Rows,2>(src, w, dst, m, n, k, packed.data, parts.data);
+        else if (n == 3*D) project_tile<4,Rows,2>(src, w, dst, m, n, k, packed.data, parts.data);
+        else project_tile<1,Rows,Cols>(src, w, dst, m, n, k, packed.data, nullptr);
+    }
+
     template<int P> void project(const H *src, Matrix w, H *dst, int m, int n, int k) {
         if constexpr (P == 4) {
-            if (m <= 32) {
-                // As in the shared kernel, pad to 32 rows and ignore unused outputs.
-                if (n == D) project_tile<8,2,2>(src, w, dst, 32, n, k, packed.data, parts.data);
-                else if (n == 3*D) project_tile<4,2,2>(src, w, dst, 32, n, k, packed.data, parts.data);
-                else project_tile<1,2,1>(src, w, dst, 32, n, k, packed.data, nullptr);
-                return;
-            }
-            if (m == T) {
-                if (n == D) project_tile<4>(src, w, dst, m, n, k, packed.data, parts.data);
-                else if (n == 3*D) project_tile<2>(src, w, dst, m, n, k, packed.data, parts.data);
-                else project_tile<1>(src, w, dst, m, n, k, packed.data, nullptr);
-                return;
-            }
+            if (m <= 32) return partial<32>(src, w, dst, n, k);
+            if (m <= 64) return partial<64>(src, w, dst, n, k);
+            if (m <= 96) return partial<96>(src, w, dst, n, k);
+            if (n == D) project_tile<4>(src, w, dst, T, n, k, packed.data, parts.data);
+            else if (n == 3*D) project_tile<2>(src, w, dst, T, n, k, packed.data, parts.data);
+            else project_tile<1>(src, w, dst, T, n, k, packed.data, nullptr);
+            return;
         }
         if (m <= 32) launch<P,2,4>(src, w, dst, m, n, k);
         else if (n == D || m <= 64) launch<P,4,4>(src, w, dst, m, n, k);
