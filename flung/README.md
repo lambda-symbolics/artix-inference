@@ -508,3 +508,31 @@ After the miss on merge time, I changed the line search in `24ce14d`. I now coun
 I regenerated all 24 guided requests. Only the offset for the merge question changed, from 19,930 to 20,109. I repeated the second set of 12 on `8a2a5e8` with `prune`. Only the reply to that question changed. I got `61.6%` instead of the bare number `61.6` that I asked for.
 
 Across both sets I found all 24 reference fragments in the saved spans and all 24 numbers in the replies. I counted 23 exact answers. I tuned the search on the known miss, so this is not a test on new questions.
+
+## Compare reply blocks and denoising steps
+
+I used dense attention on `2f23e1c`. I asked for the same report summary as above, a news story from notes about a library and a 120-word story about a lost key. I rotated the block sizes across seeds 1973, 100 and 200. I allowed 256 tokens per reply. None reached the limit.
+
+```sh
+unset FLUNG_CONTEXT
+python quality.py "$data/tokenizer.json" > "$data/requests"
+for model in fine fine64; do
+    "$data/flung" "$data/$model.bin" "$data/requests" > "$data/replies" 2> "$data/timings"
+    python quality.py "$data/tokenizer.json" --score "$data/timings" --show report < "$data/replies"
+done
+```
+
+Each row covers nine replies after warmup. I divided reply tokens by decode time. I counted adjacent identical words without regard to case or punctuation. For sequences of four tokens, I counted every occurrence after the first within each reply. The last column is the mean length of the three stories about the key.
+
+| Steps | Block | Reply tokens/s | Doubled words | Repeated sequences | Words per story |
+|---:|---:|---:|---:|---:|---:|
+| 32 | 128 | 50.20 | 4 | 8/910 | 52 |
+| 32 | 64 | 58.46 | 2 | 11/1090 | 65 |
+| 32 | 32 | 50.15 | 1 | 26/1022 | 59 |
+| 64 | 128 | 30.22 | 0 | 6/934 | 59 |
+| 64 | 64 | 35.12 | 0 | 11/903 | 72 |
+| 64 | 32 | 30.69 | 1 | 10/956 | 56 |
+
+I got the highest throughput at 64 tokens per block on both grids. At 64 steps I saw fewer doubled words. I still saw errors in the meaning. At seed 1973 and block size 64, I got a reduction from 5.813 to 8.433 ms. That is an increase.
+
+All 18 news stories contained the seven numbers from the notes. At seed 200 and block size 128, I got both a closure and a reopening on March 14 at 32 steps. At 64 steps I got the closure twice. Use `--show library` or `--show story` to read those replies.
