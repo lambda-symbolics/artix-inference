@@ -454,3 +454,38 @@ Add `prune` to `FLUNG_CONTEXT` when you use `ring`. I compute all 34 layers for 
 Each block attends to itself, the previous six blocks and the first block. To supply keys and values at layer 34, I need the attention output from layer 33. So I can stop at layer 33 for the six blocks before a group that needs all 34 layers. I can stop at layer 32 for the six before those, and so on. If two groups need the same block, I use the greater depth. At depth zero I skip the block. At the last required layer I save the keys and values and skip attention and the feed-forward network.
 
 I also kept up to four scores per thread in registers for softmax rows of up to 1,024 entries. That covers the entire ring. I computed each exponential once instead of twice for rows of 513 to 1,024 entries.
+
+### Matched prompts on the RX 7800 XT
+
+I repeated the lantern test at rotation 0 and both sets of source questions with `--guide`. I used `ring,ntk4,q8,recall,rebase` for the earlier runs (`be01af5` for the lanterns and `7642280` for the source questions). I added `prune` for `8a2a5e8`. I got identical prompt IDs, recall hints and reply IDs. I measured mean times after one warmup per process. I excluded loading, tokenization and the Python search.
+
+| Prompt | Requests | Earlier prefill | New prefill | Earlier decode | New decode | Exact in both |
+|---|---:|---:|---:|---:|---:|---:|
+| Lantern, 128 tokens | 3 | 0.033 s | 0.033 s | 513 ms | 522 ms | 3/3 |
+| Lantern, 8,192 | 3 | 2.602 s | 2.261 s | 466 ms | 456 ms | 3/3 |
+| Lantern, 16,256 | 3 | 5.223 s | 3.863 s | 701 ms | 686 ms | 3/3 |
+| Lantern, 172,016 | 3 | 53.355 s | 5.316 s | 287 ms | 277 ms | 3/3 |
+| Source, 32,791 to 32,796 | 24 | 10.028 s | 6.130 s | 157 ms | 154 ms | 23/24 |
+
+At 172,016 tokens, prefill took 4.06 s for the first fact and 4.07 s for the last. In both cases I saved the span at offset 112. For the middle fact I saved the span at 85,928 and needed a second group of preceding blocks. That took 7.82 s. These times measure sparse attention, not dense attention over 172,016 tokens.
+
+On the source questions I got identical replies in 194 denoising passes per build. I counted 98 reply tokens in 768 positions. After prefill, the pooled rate went from 26.05 to 26.56 reply tokens/s.
+
+### Decode a report summary
+
+I used a report from the same checkout for a longer reply. The prompt had 3,668 tokens. I ran four fresh processes in order: `7642280`, `8a2a5e8`, `8a2a5e8`, `7642280`. I used the same options as above. I excluded the warmup at seed 400 from the timings and compared the first-step logits and embedding expectation from that request.
+
+```sh
+for seed in 400 1973 100 200; do
+    {
+        git show 50ccedc:results/qwen-paired-attention.md
+        printf '\nSummarize this report in 200 words. Explain what worked and what did not. Include the measured results.\n'
+    } | python cli.py "$data/tokenizer.json" --budget 256 --seed "$seed"
+done > "$data/summary-requests"
+FLUNG_CONTEXT=ring,ntk4,q8,recall,rebase,prune FLUNG_TRACE="$data/trace" \
+    "$data/flung" "$data/fine.bin" "$data/summary-requests" > "$data/replies" 2> "$data/timings"
+```
+
+All four first-step traces matched byte for byte. For each seed I got the same reply IDs and pass counts across all four processes. Each build produced 1,536 tokens in 1,536 positions over six timed requests. Pooled decode throughput rose from 103.92 to 107.30 reply tokens/s (3.25%). The median rose from 88.57 to 91.42.
+
+The summaries were poor. At seed 100 I saw a long run of the digit 8 and counted only 93 distinct four-token sequences out of 253. That reply took 35 passes instead of the 64 at seeds 1973 and 200. It raised the pooled rate for both builds.
