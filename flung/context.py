@@ -1,4 +1,4 @@
-"""Prepare FLUNG requests or score recall at three positions in a log."""
+"""Prepare FLUNG requests or score recall of lantern colors in a log."""
 
 import argparse
 import random
@@ -25,14 +25,17 @@ def observations(rng, decoys):
                 f'The flag in the tower is {shade}.\n')
 
 
-def cases(tokenizer, lengths, rotation, decoys):
-    """Yield the length, position, color and token IDs for each request."""
+def cases(tokenizer, lengths, rotation, decoys, paired=False):
+    """Yield the length, position or place, color and token IDs for each request."""
     def encode(text):
         return tokenizer.encode(text, add_special_tokens=False).ids
 
-    prefix = encode('<|im_start|>user\n')
-    question = encode('\nWhat color is the lantern in the tower? Answer in one word.'
+    def ask(place):
+        return encode(f'\nWhat color is the lantern in the {place}? Answer in one word.'
                       '<|im_end|>\n<|im_start|>assistant\n')
+
+    prefix = encode('<|im_start|>user\n')
+    question = ask('tower')
     reports = []
     breaks = [0]
     for line in observations(random.Random(1973), decoys):
@@ -41,6 +44,23 @@ def cases(tokenizer, lengths, rotation, decoys):
         if len(reports) >= max(lengths):
             break
     for length in lengths:
+        if paired:
+            places = ('tower', 'barn')
+            colors = [COLORS[(rotation+i) % len(COLORS)] for i in range(2)]
+            facts = [f'The lantern in the {p} is {c}.\n' for p, c in zip(places, colors)]
+            left, right = map(encode, facts)
+            n = length - len(prefix) - len(left) - len(right) - len(question)
+            a, b = [min(breaks, key=lambda i: abs(i - k*n//3)) for k in (1, 2)]
+            if not 0 < a < b < n:
+                raise ValueError('The prompt is too short for two facts')
+            log = prefix + reports[:a] + left + reports[a:b] + right + reports[b:n-1] + encode('\n')
+            for place, color in zip(places, colors):
+                ids = log + ask(place)
+                text = tokenizer.decode(ids, skip_special_tokens=False)
+                if len(ids) != length or any(text.count(fact) != 1 for fact in facts):
+                    raise ValueError('Invalid paired prompt')
+                yield length, place, color, ids
+            continue
         for index, depth in enumerate(('first', 'middle', 'last')):
             color = COLORS[(index + rotation) % len(COLORS)]
             fact = f'The lantern in the tower is {color}.\n'
@@ -65,12 +85,14 @@ def main():
     parser.add_argument('length', nargs='+', type=int)
     parser.add_argument('--rotation', type=int, default=0)
     parser.add_argument('--decoys', action='store_true', help='Add other lanterns and flags')
+    parser.add_argument('--paired', action='store_true', help='Ask about two lanterns in the same log')
     parser.add_argument('--score', action='store_true', help='Read reply IDs from standard input')
     args = parser.parse_args()
-    if min(args.length) < 64 or max(args.length) > 172016:
-        parser.error('Use prompt lengths from 64 to 172016')
+    minimum = 128 if args.paired else 64
+    if min(args.length) < minimum or max(args.length) > 172016:
+        parser.error(f'Use prompt lengths from {minimum} to 172016')
     tokenizer = Tokenizer.from_file(args.tokenizer)
-    requests = cases(tokenizer, args.length, args.rotation, args.decoys)
+    requests = cases(tokenizer, args.length, args.rotation, args.decoys, args.paired)
     if not args.score:
         for _, _, _, ids in requests:
             print(1, 128, 1973, *ids)
