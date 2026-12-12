@@ -643,3 +643,49 @@ At 128 tokens per block I got nearly 100 reply tokens/s on the longer stories. S
 ### Try news notes in list form
 
 Use `--show rail sale` in the follow-up to read the other replies. I used the same example about a race as before. I checked the book sale in all three configurations above. In five of nine replies after the example I got a claim that the school had reached a goal of $1,200 on receipts of $860. Without the example I saw that error once in nine replies. I would check the comparisons even if all the figures match.
+
+## Compare denoising temperatures
+
+I used the decoder at `1627f3c` on the RX 7800 XT. I started at 32 steps and used dense attention throughout. I allowed 256 tokens per reply in blocks of 32. For each subject I used seeds 1973, 100 and 200. I rotated the order of the temperatures across requests.
+
+```sh
+unset FLUNG_CONTEXT
+temperatures() { python temperature.py "$data/tokenizer.json" "$@"; }
+model=fine
+compare() {
+    temperatures "$@" > "$data/requests"
+    "$data/flung" "$data/$model.bin" "$data/requests" > "$data/replies" 2> "$data/timings"
+    temperatures "$@" --score "$data/timings" < "$data/replies"
+}
+compare .15 .3 .5 .7
+temperatures .15 .3 .5 .7 --score "$data/timings" --show bakery tram kite clock rail sale < "$data/replies"
+compare .3 .5 --fresh
+temperatures .3 .5 --fresh --score "$data/timings" --show ring tent violin parcel market swim < "$data/replies"
+model=fine64
+compare .3 .5 --fresh
+```
+
+I first repeated the four requests for stories in four paragraphs and the two requests for news briefs without examples. At 0.3 I got the same reply IDs as before in all 18 cases. I chose 0.5 for comparison with 0.3 on six new subjects. At 0.5 I got the smallest mean absolute error in word count and the most stories in four paragraphs on the original subjects.
+
+I counted 12 stories per row. I excluded one warmup per run. I measured the mean absolute difference from 120 words. Under “Both” I counted stories of 108 to 132 words in four paragraphs. I divided reply tokens by decode time. I included prefill in the time per story.
+
+For the “Plot” column I read the stories in shuffled order for each prompt and seed. I hid the temperatures until I had marked the replies. I counted stories if I could follow the requested events in order, identify who did what and find the requested ending. I allowed awkward wording but excluded contradictory accounts.
+
+| Subjects | Steps | Temperature | Mean words | Mean error | Four paragraphs | Both | Plot | Reply tokens/s | ms per story |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Original | 32 | 0.15 | 89.2 | 35.3 | 2 | 0 | 3 | 56.08 | 1,929 |
+| Original | 32 | 0.3 | 96.6 | 34.4 | 3 | 1 | 4 | 55.08 | 2,108 |
+| Original | 32 | 0.5 | 99.8 | 25.4 | 6 | 3 | 5 | 55.50 | 2,226 |
+| Original | 32 | 0.7 | 104.2 | 27.2 | 3 | 1 | 0 | 55.41 | 2,282 |
+| New | 32 | 0.3 | 111.2 | 34.1 | 3 | 1 | 3 | 55.47 | 2,429 |
+| New | 32 | 0.5 | 103.1 | 19.4 | 5 | 4 | 1 | 55.82 | 2,202 |
+| New | 64 | 0.3 | 105.3 | 27.7 | 8 | 3 | 3 | 33.20 | 3,981 |
+| New | 64 | 0.5 | 120.2 | 29.0 | 7 | 2 | 2 | 31.30 | 4,647 |
+
+On the new subjects at 32 steps, I got closer to 120 words at 0.5 than at 0.3 in nine of 12 pairs. Four stories at 0.5 met both targets. In all four, at least one paragraph had fewer than three sentences. At 64 steps the mean length at 0.5 was almost exactly 120 words. The mean error was 29 words per story.
+
+I found no consistent improvement in the plot. Of the 48 stories on new subjects, I counted just one that followed the plot and met both targets. It was the story about the tent at 64 steps, temperature 0.3 and seed 1973.
+
+For the parcel story I asked for a boy to take a parcel next door after a delivery to the wrong house. In several stories a boy from next door took the parcel for himself. I got no clear account of the requested delivery in any of the 12 stories.
+
+In all 12 briefs about the swim I got the amount raised and the goal right. At 64 steps I found a grammatical error in the comparison in four of the six briefs. I also saw a storm named Gale in three of six briefs about the market at 32 steps. I had used the word “Gale” at the start of a note about roof damage.
