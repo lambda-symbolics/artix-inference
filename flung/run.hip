@@ -313,6 +313,44 @@ struct Cache {
         kv(2ul*L*capacity*D), scores(Heads*T*capacity) {}
 };
 
+// Sample step three of full blocks near the start of the sequence.
+struct StepProfile {
+    enum Stage { input, qkv, attention, proj, up, down, other, head, sample, hint, stages };
+    static constexpr int limit = 7*L + 8;
+    hipEvent_t events[limit]{};
+    double ms[stages]{};
+    int used = 0;
+    Stage tags[limit];
+    bool active = false;
+
+    void start() {
+        if (!events[0]) for (auto &e : events) check(hipEventCreate(&e));
+        active = true;
+        used = 0;
+        check(hipEventRecord(events[0]));
+    }
+    void mark(Stage stage) {
+        if (!active) return;
+        if (++used >= limit) throw std::runtime_error("Too many profile intervals");
+        tags[used] = stage;
+        check(hipEventRecord(events[used]));
+    }
+    void report() {
+        active = false;
+        check(hipEventSynchronize(events[used]));
+        std::fill_n(ms, stages, 0.0);
+        for (int i = 1; i <= used; ++i) {
+            float elapsed;
+            check(hipEventElapsedTime(&elapsed, events[i-1], events[i]));
+            ms[tags[i]] += elapsed;
+        }
+        std::fprintf(stderr, "step_ms input=%.3f qkv=%.3f attention=%.3f proj=%.3f up=%.3f down=%.3f "
+                     "other=%.3f head=%.3f sample=%.3f hint=%.3f\n", ms[input], ms[qkv], ms[attention],
+                     ms[proj], ms[up], ms[down], ms[other], ms[head], ms[sample], ms[hint]);
+    }
+    ~StepProfile() { for (auto e : events) if (e) (void)hipEventDestroy(e); }
+};
+
 struct Engine {
     Buffer<char> weights;
     Layer layers[L];
@@ -323,6 +361,8 @@ struct Engine {
     Buffer<float> x{T*D};
     Buffer<H> y{T*D}, branch{T*D}, wide{T*2*M}, inner{T*M};
     const char *trace = std::getenv("FLUNG_TRACE");
+    StepProfile profile;
+    bool profiling = std::getenv("FLUNG_PROFILE") != nullptr;
     Buffer<H> query{T*D}, context{T*D}, hint{T*D}, logits{T*V};
     Buffer<int> ids{T}, indices{T*V}, counts{T};
     Buffer<float> mass{T*V};
@@ -381,34 +421,49 @@ struct Engine {
         else launch<P>(src, w, dst, m, n, k);
     }
     template<int P> void forward(Cache &cache, int start, int m, int step, uint32_t seed) {
+        if (profiling && step == 3 && m == T && start < T*2) profile.start();
         float dt = .99f / steps;
         float sigma = 1 - (1 - 5*dt) * (step-1)*dt;
         state<<<m*D/Threads, Threads>>>(wide.data, embed, hint.data, step ? nullptr : ids.data, sigma, seed);
         dense(m, D, 2*D, wide, input, in_bias, branch);
+        profile.mark(StepProfile::input);
         const H *gate = nullptr;
         for (int i = 0; i < L; ++i) {
             const Layer &l = layers[i];
             const H *a = l.attn + step*3*D, *b = l.mlp + step*3*D;
             norm<<<m, Threads>>>(x.data, y.data, branch.data, gate, a);
+            profile.mark(StepProfile::other);
             project<P>(y, l.qkv, wide, m, 3*D, D);
+            profile.mark(StepProfile::qkv);
             H *key = cache.kv.data + 2ul*i*cache.capacity*D;
             H *value = key + cache.capacity*D;
             prepare<<<m*Heads, 32>>>(wide.data, query.data, key, value, l.scale,
                                       start, start+cache.pad, cache.capacity, m);
             if (!step && i == L-1) return;
             attend(cache, key, value, m, start+m);
+            profile.mark(StepProfile::attention);
             project<P>(y, l.proj, branch, m, D, D);
+            profile.mark(StepProfile::proj);
             norm<<<m, Threads>>>(x.data, y.data, branch.data, a+2*D, b);
+            profile.mark(StepProfile::other);
             project<P>(y, l.up, wide, m, 2*M, D);
+            profile.mark(StepProfile::up);
             swiglu<<<m*M/128, 128>>>(wide.data, inner.data);
             project<P>(inner, l.down, branch, m, D, M);
+            profile.mark(StepProfile::down);
             gate = b+2*D;
         }
         norm<<<m, Threads>>>(x.data, y.data, branch.data, gate, nullptr);
         norm<<<m, Threads>>>(x.data, branch.data, y.data, nullptr, nullptr);
         dense(m, V, D, branch, output, out_bias, logits);
+        profile.mark(StepProfile::head);
         nucleus<<<m, Threads>>>(logits.data, ids.data, indices.data, mass.data, counts.data);
+        profile.mark(StepProfile::sample);
         expectation<<<m*D/Threads, Threads>>>(embed, hint.data, indices.data, mass.data, counts.data);
+        if (profile.active) {
+            profile.mark(StepProfile::hint);
+            profile.report();
+        }
         if (trace) {
             std::vector<H> host(m*V);
             check(hipMemcpy(host.data(), logits, m*V*sizeof(H), hipMemcpyDeviceToHost));
