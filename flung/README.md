@@ -136,6 +136,30 @@ Across 18 requests per build, median latency fell from 153.0 to 115.1 ms. The sl
 
 On the padded warmup, all 32 first-step top predictions matched PyTorch. Relative L2 error was 0.00325 for the logits and 0.0000220 for the embedding expectation.
 
+## Partial blocks above 32 tokens
+
+For group-4 projections I round the row count up to a multiple of 32. At 64 and 96 rows I use one wave per 64×32 or 96×32 tile. I split QKV four ways and both narrow projections eight ways. Above 96 rows I use the full 128-row kernel. Previously I used shared tiles for 33 to 127 rows.
+
+I checked each new combination of tile and split count against CPU dot products on all outputs of a small matrix and on 1,024 samples per model shape. Here are the medians in milliseconds for the synthetic projections:
+
+| Rows | Tile | QKV | Attention output | SwiGLU input | SwiGLU output |
+|---:|---|---:|---:|---:|---:|
+| 64 | Shared 64×64 | 0.155 | 0.081 | 0.247 | 0.204 |
+| 64 | Independent 64×32 | 0.129 | 0.054 | 0.199 | 0.122 |
+| 96 | Independent 96×32 | 0.175 | 0.070 | 0.268 | 0.166 |
+
+I repeated the four-process comparison against `62d6ac3` using `--short 96 64 112`. Each row shows the median of 18 requests per build, including prefill and excluding load and warmup.
+
+| Reply budget | Shared | Independent | Latency reduction |
+|---:|---:|---:|---:|
+| 64 | 207.6 ms | 169.9 ms | 18.2% |
+| 96 | 298.8 ms | 216.6 ms | 27.5% |
+| 112 | 303.1 ms | 271.5 ms | 10.4% |
+
+I got identical reply IDs across builds and repetitions. At all three budgets the list was complete and took 44 tokens. At 112 the list took 10 denoising passes instead of 11, so part of the time saved on that question came from stopping earlier. The other pass counts matched. Splitting a sum changes the order of floating-point additions, so other prompts can give different answers.
+
+On the 96-token warmup, all 96 first-step top predictions matched PyTorch. Relative L2 error was 0.00410 for the logits and 0.0000125 for the embedding expectation.
+
 ## Reproduce the probes
 
 ```sh
