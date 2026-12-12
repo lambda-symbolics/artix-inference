@@ -116,28 +116,33 @@ __global__ void wave(const H16 *__restrict__ x, Matrix w, H *__restrict__ y,
                      int m, int n, int k, float *parts) {
     int lane = threadIdx.x, row = lane % 16;
     int base = blockIdx.x * Rows * 16;
-    int col = blockIdx.y * Cols * 16 + row;
+    // Each lane reads Cols adjacent channels in one vector per array.
+    int col = blockIdx.y * 16 + row;
     F8 accum[Rows][Cols] = {};
     int groups = k / (16 * Split);
     int start = blockIdx.z * groups;
     x += base + row;
-    auto words = w.word[0] + col;
-    auto scales = reinterpret_cast<const H4 *>(w.scale[0]) + col;
+    using Codes = uint32_t __attribute__((ext_vector_type(Cols)));
+    using Scales = H __attribute__((ext_vector_type(4*Cols)));
+    static_assert(Cols == 1 || Cols == 2);
+    auto words = reinterpret_cast<const Codes *>(w.word[0]) + col;
+    auto scales = reinterpret_cast<const Scales *>(w.scale[0]) + col;
     #pragma unroll 4
     for (int g = start; g < start + groups; ++g) {
+        Codes code = words[g*(n/Cols)];
+        Scales scale = scales[g*(n/Cols)];
         H16 a[Rows];
         #pragma unroll
         for (int i = 0; i < Rows; ++i) a[i] = x[g*m + i*16];
         #pragma unroll
         for (int j = 0; j < Cols; ++j) {
             H16 b;
-            unsigned bits = words[g*n + j*16];
-            H4 s = scales[g*n + j*16];
+            unsigned bits = code[j];
             #pragma unroll
             for (int p = 0; p < 8; ++p) {
                 H2 v = __builtin_bit_cast(H2, (bits << (14-2*p)) & 0xc000c000u);
-                b[p*2] = v[0]*s[p/2];
-                b[p*2+1] = v[1]*s[p/2];
+                b[p*2] = v[0]*scale[4*j+p/2];
+                b[p*2+1] = v[1]*scale[4*j+p/2];
             }
             #pragma unroll
             for (int i = 0; i < Rows; ++i)
@@ -147,10 +152,10 @@ __global__ void wave(const H16 *__restrict__ x, Matrix w, H *__restrict__ y,
     #pragma unroll
     for (int i = 0; i < Rows; ++i)
         #pragma unroll
-        for (int j = 0; j < Cols; ++j)
+        for (int l = 0; l < 8; ++l)
             #pragma unroll
-            for (int l = 0; l < 8; ++l) {
-                int p = (base + i*16 + l*2 + lane/16)*n + col + j*16;
+            for (int j = 0; j < Cols; ++j) {
+                int p = (base + i*16 + l*2 + lane/16)*n + col*Cols + j;
                 if constexpr (Split == 1) y[p] = H(.5f * accum[i][j][l]);
                 else parts[blockIdx.z*m*n + p] = accum[i][j][l];
             }
