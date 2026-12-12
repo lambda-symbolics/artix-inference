@@ -273,6 +273,7 @@ struct Reader {
     bool small_groups;
     size_t bytes, cursor = 0;
     char *base = nullptr;
+    Buffer<int> overflow{1};
 
     explicit Reader(const char *path) : file(path, std::ios::binary | std::ios::ate) {
         if (!file) throw std::runtime_error("Cannot open model");
@@ -294,6 +295,7 @@ struct Reader {
     }
     void upload(char *target) {
         base = target;
+        if (small_groups) check(hipMemset(overflow, 0, sizeof(int)));
         std::vector<char> page(16 << 20);
         for (size_t offset = 0; offset < bytes; offset += page.size()) {
             size_t n = std::min(bytes-offset, page.size());
@@ -312,6 +314,8 @@ struct Reader {
         for (int i = 0; i < planes; ++i) {
             w.word[i] = take<uint32_t>(n*k/16);
             w.scale[i] = take(n*k/(small_groups ? 4 : 16));
+            if (small_groups)
+                recode<<<n*k/16/256, 256>>>(const_cast<uint32_t *>(w.word[i]), w.scale[i], overflow);
         }
         return w;
     }
@@ -404,6 +408,11 @@ struct Engine {
         out_bias = r.take(V);
         embed = r.take(V*D);
         if (r.cursor != r.bytes) throw std::runtime_error("Unused model data");
+        if (small_groups) {
+            int status;
+            check(hipMemcpy(&status, r.overflow, sizeof(int), hipMemcpyDeviceToHost));
+            if (status) throw std::runtime_error("Group-4 scale too large to double in FP16");
+        }
         check(rocblas_create_handle(&handle));
     }
     ~Engine() { rocblas_destroy_handle(handle); }

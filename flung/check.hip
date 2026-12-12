@@ -66,6 +66,14 @@ template<int P, int T, int W, int Split = 0> void test(int n, int k, int m = 128
         for (auto &v : scale[p]) v = (int(rng() % 7) - 3) * .015625f;
         w.word[p] = copy(code[p]);
         w.scale[p] = copy(scale[p]);
+        if constexpr (Split > 0) {
+            int status = 0;
+            int *overflow = copy(std::vector<int>{0});
+            recode<<<n*k/16/256, 256>>>(const_cast<uint32_t *>(w.word[p]), w.scale[p], overflow);
+            check(hipMemcpy(&status, overflow, sizeof(int), hipMemcpyDeviceToHost));
+            check(hipFree(overflow));
+            if (status) throw std::runtime_error("Scale overflow");
+        }
     }
     H *input = copy(x), *output = copy(y);
     H *scratch = Split > 0 ? copy(x) : nullptr;

@@ -98,25 +98,47 @@ __global__ void reorder(const H16 *x, H16 *packed, int m, int groups) {
     packed[(i % groups)*m + i/groups] = x[i];
 }
 
+// Map the file codes 0, 1, 2 to 11, 00, 01. In the top two bits of a
+// half these stand for -2, 0, 2. Halve the dot product before rounding.
+__global__ void recode(uint32_t *words, const H *scales, int *overflow) {
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    uint32_t v = words[i];
+    uint32_t nonzero = ~v & 0x55555555u;
+    for (int j = 0; j < 4; ++j)
+        if (!(fabsf(float(scales[4*i+j])) <= 32752.f)) atomicExch(overflow, 1);
+    words[i] = nonzero | ((nonzero << 1) & ~v);
+}
+
 // One wave owns a tile. Split the reduction for narrow projections so more
 // waves can run at once. Round to half only after combining the partial sums.
 template<int Split, int Rows, int Cols>
 __global__ void wave(const H16 *__restrict__ x, Matrix w, H *__restrict__ y,
                      int m, int n, int k, float *parts) {
     int lane = threadIdx.x, row = lane % 16;
-    int base = blockIdx.y * Rows * 16;
-    int col = blockIdx.x * Cols * 16 + row;
+    int base = blockIdx.x * Rows * 16;
+    int col = blockIdx.y * Cols * 16 + row;
     F8 accum[Rows][Cols] = {};
     int groups = k / (16 * Split);
     int start = blockIdx.z * groups;
+    x += base + row;
+    auto words = w.word[0] + col;
+    auto scales = reinterpret_cast<const H4 *>(w.scale[0]) + col;
     #pragma unroll 4
     for (int g = start; g < start + groups; ++g) {
         H16 a[Rows];
         #pragma unroll
-        for (int i = 0; i < Rows; ++i) a[i] = x[g*m + base + i*16 + row];
+        for (int i = 0; i < Rows; ++i) a[i] = x[g*m + i*16];
         #pragma unroll
         for (int j = 0; j < Cols; ++j) {
-            H16 b = unpack<4>(w, g*n + col + j*16);
+            H16 b;
+            unsigned bits = words[g*n + j*16];
+            H4 s = scales[g*n + j*16];
+            #pragma unroll
+            for (int p = 0; p < 8; ++p) {
+                H2 v = __builtin_bit_cast(H2, (bits << (14-2*p)) & 0xc000c000u);
+                b[p*2] = v[0]*s[p/2];
+                b[p*2+1] = v[1]*s[p/2];
+            }
             #pragma unroll
             for (int i = 0; i < Rows; ++i)
                 accum[i][j] = __builtin_amdgcn_wmma_f32_16x16x16_f16_w32(a[i], b, accum[i][j]);
@@ -129,7 +151,7 @@ __global__ void wave(const H16 *__restrict__ x, Matrix w, H *__restrict__ y,
             #pragma unroll
             for (int l = 0; l < 8; ++l) {
                 int p = (base + i*16 + l*2 + lane/16)*n + col + j*16;
-                if constexpr (Split == 1) y[p] = H(accum[i][j][l]);
+                if constexpr (Split == 1) y[p] = H(.5f * accum[i][j][l]);
                 else parts[blockIdx.z*m*n + p] = accum[i][j][l];
             }
 }
@@ -138,14 +160,14 @@ template<int Split> __global__ void combine(const float *parts, H *y, int size) 
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     float a = parts[i];
     for (int j = 1; j < Split; ++j) a += parts[j*size+i];
-    y[i] = H(a);
+    y[i] = H(.5f * a);
 }
 
 template<int Split, int Rows = 4, int Cols = 2>
 inline void project_tile(const H *src, Matrix w, H *dst, int m, int n, int k,
                          H16 *packed, float *parts) {
     reorder<<<m*k/16/128, 128>>>(reinterpret_cast<const H16 *>(src), packed, m, k/16);
-    dim3 grid(n/(16*Cols), m/(16*Rows), Split);
+    dim3 grid(m/(16*Rows), n/(16*Cols), Split);
     wave<Split, Rows, Cols><<<grid, 32>>>(packed, w, dst, m, n, k, parts);
     if constexpr (Split > 1) combine<Split><<<m*n/256, 256>>>(parts, dst, m*n);
 }
