@@ -384,6 +384,25 @@ I kept the same files and search rules. I asked about 12 other numbers. With one
 
 Without the files I got none right. With 128 tokens around the known answer I got all 12 numbers right. In one reply I also got a percent sign. I tested single facts at one seed. I did not test questions that require combining information from several files.
 
+### Line search with all 14 files in the prompt
+
+I used the words in the question to find the best matching line. I centered the 128 tokens for recall on the middle of that line. I did not use the reference answer to choose the line.
+
+I used `ring,ntk4,q8,recall,rebase` for both searches. I kept the same weights and the same 31.61 MiB block for the saved keys and values. With automatic recall, I searched by the last 20 prompt IDs. With `--guide`, I supplied the offset from the line search before the prompt IDs.
+
+I checked that the requests were identical apart from the offset. The prompts had 32,791 to 32,796 tokens. I measured one request per question after a warmup. The times exclude file access, tokenization and the Python line search.
+
+| Questions | Search | Whole reference fragment in the saved span | Exact | Mean prefill | Mean decode |
+|---|---|---:|---:|---:|---:|
+| First 12 | Automatic | 4/12 | 5/12 | 10,011 ms | 286 ms |
+| First 12 | By line | 12/12 | 12/12 | 10,027 ms | 118 ms |
+| Next 12 | Automatic | 4/12 | 3/12 | 10,031 ms | 392 ms |
+| Next 12 | By line | 11/12 | 11/12 | 10,029 ms | 196 ms |
+
+I got 15 more answers right by line search. On the second set I got `57.28 MiB` with automatic recall and `57.28` with line search. I counted just the second reply as exact.
+
+I got the same 23 answers right with one line per prompt at about 29 ms of prefill. In both tests I missed the reduction in merge time. The saved span covered the description of the algorithm instead of the measurement.
+
 ### Try the search
 
 From `flung/`, prepare a message from local files and inspect the line before you encode it:
@@ -417,9 +436,12 @@ run_probe() {
         > "$data/replies" 2> "$data/timings"
 }
 run_probe --mode full && probe --mode full --score --log "$data/timings" < "$data/replies"
+run_probe --guide && probe --guide --score --log "$data/timings" < "$data/replies"
 for mode in closed oracle snippet; do
     run_probe --mode "$mode" && probe --mode "$mode" --score < "$data/replies"
 done
 ```
 
-For the full prompt without retrieval, omit `recall` from `FLUNG_CONTEXT`. For the second set of questions, add `--followup` to both calls in the loop. Use `closed` for the question alone and `oracle` for the passage around the known answer. Use `snippet` for the line search. In `snippet` and in `full` with `--log`, a 1 in the `evidence` column means that the entire reference fragment was in the retrieved text.
+For the second set of questions, add `--followup` to both `run_probe` and `probe`. With `--guide`, check the offset in the log against the line search at scoring time. To try the full prompt without retrieval, omit `recall` from `FLUNG_CONTEXT` and run the first comparison without `--guide`.
+
+Use `closed` for the question alone and `oracle` for the passage around the known answer. Use `snippet` for the line search. In `snippet` and in `full` with `--log`, a 1 in the `evidence` column means that the entire reference fragment was in the retrieved text.
