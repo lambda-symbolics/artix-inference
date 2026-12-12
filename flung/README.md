@@ -489,3 +489,20 @@ FLUNG_CONTEXT=ring,ntk4,q8,recall,rebase,prune FLUNG_TRACE="$data/trace" \
 All four first-step traces matched byte for byte. For each seed I got the same reply IDs and pass counts across all four processes. Each build produced 1,536 tokens in 1,536 positions over six timed requests. Pooled decode throughput rose from 103.92 to 107.30 reply tokens/s (3.25%). The median rose from 88.57 to 91.42.
 
 The summaries were poor. At seed 100 I saw a long run of the digit 8 and counted only 93 distinct four-token sequences out of 253. That reply took 35 passes instead of the 64 at seeds 1973 and 200. It raised the pooled rate for both builds.
+
+I repeated the same four requests twice on `8a2a5e8`, once with `FLUNG_CONTEXT=ring,prune` and once with `FLUNG_CONTEXT` unset. I excluded seed 400 again. In both runs I counted 192 denoising passes over 768 positions.
+
+| Attention | Mean prefill | Mean decode | Reply tokens | Pooled reply tokens/s |
+|---|---:|---:|---:|---:|
+| Ring without recall or scaling | 0.983 s | 2.669 s | 637 | 79.56 |
+| Dense | 1.212 s | 3.811 s | 474 | 41.46 |
+
+I saw fewer repetitions with dense attention, but the figures were unreliable. At seed 100 I got a reduction of 63% for the paired union. I measured 16.3% on average across the ten layers in the report.
+
+### Find percentages in the source files
+
+After the miss on merge time, I changed the line search in `24ce14d`. I now count `percentage` and a number followed by `%` as matches for `percent`. I also ignore `by` in questions. Without that change I found a different percentage.
+
+I regenerated all 24 guided requests. Only the offset for the merge question changed, from 19,930 to 20,109. I repeated the second set of 12 on `8a2a5e8` with `prune`. Only the reply to that question changed. I got `61.6%` instead of the bare number `61.6` that I asked for.
+
+Across both sets I found all 24 reference fragments in the saved spans and all 24 numbers in the replies. I counted 23 exact answers. I tuned the search on the known miss, so this is not a test on new questions.
