@@ -111,6 +111,20 @@ __global__ void prepare(const H *qkv, H *query, H *key, H *value, const H *scale
     value[dst+1] = load(base+2*D+1);
 }
 
+// For at most two scores per thread, reuse both exponentials.
+__global__ void short_softmax(H *scores, int n) {
+    H *row = scores + blockIdx.x*n;
+    int i = threadIdx.x, j = i + Threads;
+    float a = i < n ? float(row[i]) : -INFINITY;
+    float b = j < n ? float(row[j]) : -INFINITY;
+    float mx = reduce<true>(fmaxf(a, b));
+    a = expf(a - mx);
+    b = expf(b - mx);
+    float inv = 1.f / reduce(a + b);
+    if (i < n) row[i] = H(a * inv);
+    if (j < n) row[j] = H(b * inv);
+}
+
 __global__ void softmax(H *scores, int n) {
     H *row = scores + blockIdx.x*n;
     float mx = -INFINITY;
@@ -162,6 +176,7 @@ __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, in
     const H *x = logits + r*V;
     float maxval = -INFINITY;
     int best = V;
+    #pragma unroll 8
     for (int i = t; i < V; i += Threads) {
         if (float(x[i]) > maxval) { maxval = x[i]; best = i; }
     }
@@ -169,6 +184,7 @@ __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, in
     int top = int(-reduce<true>(maxval == mx ? -float(best) : -float(V)));
     if (t == 0) ids[r] = top;
     float sum = 0;
+    #pragma unroll 8
     for (int i = t; i < V; i += Threads) sum += expf((float(x[i]) - mx) / .3f);
     float goal = .9f * reduce(sum);
     if (!isfinite(goal) || !isfinite(mx)) {
@@ -190,6 +206,7 @@ __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, in
     for (int shift = 8; shift >= 0; shift -= 8) {
         hist[t] = 0;
         __syncthreads();
+        #pragma unroll 4
         for (int i = t; i < V; i += Threads) {
             unsigned bits = __builtin_bit_cast(uint16_t, x[i]);
             unsigned key = bits ^ ((bits & 32768) ? 65535 : 32768);
@@ -215,9 +232,15 @@ __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, in
     constexpr int stripe = (V + Threads - 1) / Threads;
     int start = t*stripe, end = min(start + stripe, V);
     int equal = 0, above = 0;
-    for (int i = start; i < end; ++i) {
-        equal += float(x[i]) == threshold;
-        above += float(x[i]) > threshold;
+    static_assert(stripe % 2 == 0 && V % 2 == 0);
+    auto pairs = reinterpret_cast<const H2 *>(x);
+    #pragma unroll 8
+    for (int i = start/2; i < end/2; ++i) {
+        H2 pair = pairs[i];
+        for (int j = 0; j < 2; ++j) {
+            equal += float(pair[j]) == threshold;
+            above += float(pair[j]) > threshold;
+        }
     }
     ties[t] = equal;
     offsets[t] = above;
@@ -237,14 +260,17 @@ __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, in
     __syncthreads();
     sum = 0;
     int rank = ties[t], next = r*V + offsets[t];
-    for (int i = start; i < end; ++i) {
-        float v = x[i];
-        if (v > threshold || (v == threshold && rank++ < keep)) {
-            int j = next++;
-            indices[j] = i;
-            float p = expf((v - mx) / .3f);
-            sum += p;
-            mass[j] = p;
+    #pragma unroll 4
+    for (int i = start/2; i < end/2; ++i) {
+        H2 pair = pairs[i];
+        for (int j = 0; j < 2; ++j) {
+            float v = pair[j];
+            if (v > threshold || (v == threshold && rank++ < keep)) {
+                indices[next] = 2*i+j;
+                float p = expf((v - mx) / .3f);
+                sum += p;
+                mass[next++] = p;
+            }
         }
     }
     float total = reduce(sum);
@@ -445,7 +471,8 @@ struct Engine {
         check(rocblas_gemm_strided_batched_ex(handle, trans, plain, n, m, 64, &inv,
             key, half, 64, stride, query.data, half, 64, m*64, &zero,
             s, half, n, m*n, s, half, n, m*n, Heads, fp32, rocblas_gemm_algo_standard, 0, 0));
-        softmax<<<Heads*m, Threads>>>(s, n);
+        if (n <= 2*Threads) short_softmax<<<Heads*m, Threads>>>(s, n);
+        else softmax<<<Heads*m, Threads>>>(s, n);
         check(rocblas_gemm_strided_batched_ex(handle, plain, plain, 64, m, n, &one,
             value, half, 64, stride, s, half, n, m*n, &zero, context.data, half, 64, m*64,
             context.data, half, 64, m*64, Heads, fp32, rocblas_gemm_algo_standard, 0, 0));
