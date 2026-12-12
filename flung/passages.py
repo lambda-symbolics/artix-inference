@@ -8,12 +8,15 @@ from pathlib import Path
 
 
 WORD = re.compile(r'\w+')
-STOP = set('a an the in of for is was are were did do does how what which where when'.split())
+STOP = set('a an the by in of for is was are were did do does how what which where when'.split())
 
 
 def terms(line):
-    """Return the distinct words in a line. Keep underscores in identifiers."""
-    return set(WORD.findall(line.casefold()))
+    """Keep underscores in words and index percentages under 'percent' too."""
+    words = set(WORD.findall(line.casefold()))
+    if 'percentage' in words or re.search(r'\d\s*%', line):
+        words.add('percent')
+    return words
 
 
 class Passages:
