@@ -20,6 +20,7 @@ constexpr int Threads = 256;
 
 struct ContextOptions {
     bool sparse = false, q8 = false;
+    bool recall = false, rebase = false;
     float position_scale = 1, log_theta = 13.28771238f;
 
     ContextOptions() {
@@ -31,6 +32,8 @@ struct ContextOptions {
         while (std::getline(input, option, ',')) {
             if (option == "ring") sparse = true;
             else if (option == "q8") q8 = true;
+            else if (option == "recall") recall = true;
+            else if (option == "rebase") rebase = true;
             else if (!scaled && option == "linear4") {
                 position_scale = .25f;
                 scaled = true;
@@ -39,6 +42,8 @@ struct ContextOptions {
                 scaled = true;
             } else throw std::runtime_error("Invalid FLUNG_CONTEXT option: " + option);
         }
+        if ((recall || rebase) && !(sparse && q8))
+            throw std::runtime_error("Use ring,q8 for recall or rebase");
     }
 
     int limit() const { return sparse ? 176128 : Limit; }
@@ -426,11 +431,59 @@ __global__ void expand(const Q8Head *src, H *dst, int capacity) {
     dst[index*64 + lane*2+1] = H(scale * src[index].data[lane*2+1]);
 }
 
+// Rank complete blocks by the distinct tokens shared with the last 20 prompt IDs.
+// Skip the blocks that are still visible during the final prompt block.
+int recall_start(const std::vector<int> &prompt, int first, int recent) {
+    int length = int(prompt.size());
+    if (length <= first + recent) return -1;
+    int blocks = (length-first)/T - 1;
+    std::vector<double> score(blocks);
+    std::vector<int> anchor(blocks), frequency(blocks, blocks+1);
+    std::vector<int> hits;
+    for (auto q = prompt.end()-20; q != prompt.end(); ++q) {
+        if (std::find(q+1, prompt.end(), *q) != prompt.end()) continue;
+        hits.clear();
+        for (int i = 0; i < blocks; ++i) {
+            auto begin = prompt.begin() + first + i*T;
+            if (std::find(begin, begin+T, *q) != begin+T) hits.push_back(i);
+        }
+        if (hits.empty()) continue;
+        double weight = std::log((blocks+1.) / hits.size());
+        for (int i : hits) {
+            score[i] += weight;
+            if (int(hits.size()) < frequency[i]) {
+                frequency[i] = int(hits.size());
+                anchor[i] = *q;
+            }
+        }
+    }
+    auto best = std::max_element(score.begin(), score.end());
+    int block = int(best-score.begin());
+    int start = first + block*T;
+    if (*best == 0 || start >= length-recent) return -1;
+    // Center on the rarest match so a fact can cross a block boundary.
+    auto begin = prompt.begin()+start;
+    int center = int(std::find(begin, begin+T, anchor[block])-prompt.begin());
+    return std::clamp(center-T/2, first, length-recent-T);
+}
+
+// Move keys by a relative RoPE rotation. Values have no position component.
+__global__ void shift_keys(H *key, int capacity, int offset, int delta,
+                           float position_scale, float log_theta) {
+    int lane = threadIdx.x;
+    int index = (blockIdx.y*capacity + offset + blockIdx.x)*64 + 2*lane;
+    float a = key[index], b = key[index+1], s, c;
+    sincosf(delta * position_scale * exp2f(-log_theta * lane / 32), &s, &c);
+    key[index] = H(c*a - s*b);
+    key[index+1] = H(s*a + c*b);
+}
+
 struct Cache {
     static constexpr int Recent = 7*T;
     int pad, first, capacity;
     Buffer<H> kv, scores;
     Buffer<Q8Head> packed;
+    int saved = -1;
 
     Cache(int prompt, int budget, const ContextOptions &options) :
         pad((T-prompt%T)%T), first(T-pad),
@@ -447,6 +500,30 @@ struct Cache {
         Q8Head *store = packed.data + 2ul*layer*capacity*Heads;
         compress<<<dim3(m, 2*Heads), 32>>>(key, store, offset, capacity);
         expand<<<dim3(n, 2*Heads), 32>>>(store, key, capacity);
+    }
+
+    // Copy all layers and both K and V as rows of heads. The spare block is
+    // outside the attention window until the last prompt block.
+    void copy_block(Q8Head *dst, int to, const Q8Head *src, int from, int count) {
+        check(hipMemcpy2DAsync(dst, to*sizeof(Q8Head), src, from*sizeof(Q8Head),
+                               count*sizeof(Q8Head), 2*L*Heads, hipMemcpyDeviceToDevice));
+    }
+
+    void save_overlap(Q8Head *spare, int start, int m) {
+        int begin = std::max(start, saved), end = std::min(start+m, saved+T);
+        if (begin < end)
+            copy_block(spare+(begin-saved), T, packed.data+slot(begin), capacity, end-begin);
+    }
+
+    void rephase(H *key, int length, const ContextOptions &options) const {
+        int oldest = length-Recent;
+        shift_keys<<<dim3(first, Heads), 32>>>(key, capacity, 0, oldest-first,
+                                               options.position_scale, options.log_theta);
+        if (saved >= 0) {
+            int target = oldest+T;
+            shift_keys<<<dim3(T, Heads), 32>>>(key, capacity, slot(target), target-saved,
+                                               options.position_scale, options.log_theta);
+        }
     }
 };
 
@@ -592,7 +669,8 @@ struct Engine {
         else if (n == D || m <= 64) launch<P,4,4>(src, w, dst, m, n, k);
         else launch<P>(src, w, dst, m, n, k);
     }
-    template<int P> void forward(Cache &cache, int start, int m, int step, uint32_t seed) {
+    template<int P> void forward(Cache &cache, int start, int m, int step, uint32_t seed,
+                                 int rebase_length = 0) {
         if (profiling && step == 3 && m == T && start < T*2) profile.start();
         float dt = .99f / steps;
         float sigma = 1 - (1 - 5*dt) * (step-1)*dt;
@@ -617,6 +695,7 @@ struct Engine {
                                      options.position_scale, options.log_theta);
             if (options.q8) cache.roundtrip(key, i, offset, m, width);
             if (!step && i == L-1) return;
+            if (rebase_length) cache.rephase(key, rebase_length, options);
             attend(cache, key, value, m, width);
             profile.mark(StepProfile::attention);
             project<P>(y, l.proj, branch, m, D, D);
@@ -665,10 +744,21 @@ struct Engine {
         int length = int(prompt.size());
         Cache cache(length, budget, options);
         auto begin = sync();
+        if (options.recall) cache.saved = recall_start(prompt, cache.first, Cache::Recent);
+        Buffer<Q8Head> spare(cache.saved < 0 ? 0 : 2ul*L*Heads*T);
+        int rebase = options.rebase && length > cache.first+Cache::Recent ? length : 0;
+        if (options.recall || options.rebase)
+            std::fprintf(stderr, "recall_start=%d rebase_length=%d\n", cache.saved, rebase);
         for (int start = 0; start < length;) {
             int m = start == 0 ? T-cache.pad : T;
             check(hipMemcpy(ids, prompt.data()+start, m*sizeof(int), hipMemcpyHostToDevice));
-            forward<P>(cache, start, m, 0, 0);
+            bool last = start+m == length;
+            if (last && cache.saved >= 0) {
+                int target = cache.slot(length-Cache::Recent+T);
+                cache.copy_block(cache.packed.data+target, cache.capacity, spare.data, T, T);
+            }
+            forward<P>(cache, start, m, 0, 0, last ? rebase : 0);
+            if (cache.saved >= 0) cache.save_overlap(spare.data, start, m);
             start += m;
         }
         auto ready = sync();
@@ -680,7 +770,7 @@ struct Engine {
             check(hipMemsetAsync(hint, 0, m*D*sizeof(H)));
             int unchanged = 0;
             for (int step = 1; step <= steps; ++step) {
-                forward<P>(cache, length+pos, m, step, seed);
+                forward<P>(cache, length+pos, m, step, seed, rebase);
                 seed += 2*T*D;
                 ++calls;
                 check(hipGetLastError());
@@ -695,7 +785,9 @@ struct Engine {
             auto end = std::find(current.begin(), current.begin()+m, 151645);
             reply.insert(reply.end(), current.begin(), end);
             if (end != current.begin()+m || evaluated == budget) break;
-            forward<P>(cache, length+pos, m, 0, 0);
+            forward<P>(cache, length+pos, m, 0, 0, rebase);
+            // The next reply block overwrites the retrieved block in the ring.
+            cache.saved = -1;
         }
         auto done = sync();
         double pre = std::chrono::duration<double>(ready-begin).count();
