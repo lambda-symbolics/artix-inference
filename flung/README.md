@@ -124,7 +124,17 @@ I repeated the synthetic projection benchmark at 32 rows. For each new tile and 
 | SwiGLU input | 0.138 ms | 0.124 ms | 32×16 | 1 |
 | SwiGLU output | 0.154 ms | 0.072 ms | 32×32 | 8 |
 
-The sum of the four medians fell from 0.439 to 0.307 ms. I did not measure complete replies with these short tiles. Splitting the sums changes the order of floating-point additions, so token IDs can differ.
+The sum of the four medians fell from 0.439 to 0.307 ms. I then timed prefill plus generation on the same group-4 model at 32 steps, seed 1973. I ran four fresh processes in order: shared, independent, independent, shared. In each process I excluded model loading and one warmup, then repeated the first three questions three times with a 32-token budget.
+
+| Question | Passes | Reply tokens | Shared median | Independent median |
+|---|---:|---:|---:|---:|
+| Capital of France | 5 | 7 | 130.5 ms | 99.3 ms |
+| Addition | 6 | 2 | 153.5 ms | 116.9 ms |
+| Even numbers | 6 | 32 | 153.4 ms | 116.9 ms |
+
+Across 18 requests per build, median latency fell from 153.0 to 115.1 ms. The slowest requests took 281.9 and 160.9 ms respectively. Both builds returned identical token IDs on every repetition. The capital was correct but the reply included a sentence. The addition was correct. The list stopped at 14 when the budget ran out.
+
+On the padded warmup, all 32 first-step top predictions matched PyTorch. Relative L2 error was 0.00325 for the logits and 0.0000220 for the embedding expectation.
 
 ## Reproduce the probes
 
@@ -134,6 +144,8 @@ FLUNG_TRACE="$data/trace" "$data/flung" "$data/fine.bin" "$data/probes" > "$data
 python probes.py --repetitions < "$data/replies"
 python cli.py "$data/tokenizer.json" --decode < "$data/replies"
 ```
+
+For the 32-token comparison, add `--short 32` to the first command and omit the story repetition check. Use the same requests for both builds. For each timed line on stderr, add `prefill_ms` and `decode_ms` before taking the median.
 
 Exclude the first request from timings. Only the first denoising step of this warmup is saved in the trace. To test both planes, add `--planes 2` to the first command and use `first.bin` in place of `fine.bin`. For the numerical check, copy the trace and requests to the conversion machine and use the same packed model:
 

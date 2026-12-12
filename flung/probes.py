@@ -18,14 +18,20 @@ STORY = 'Write a 300 word story about a lost dog finding its way home.'
 SEEDS = (1973, 100, 200)
 
 
-def requests(tokenizer, planes):
+def requests(tokenizer, planes, budgets):
     """Start with a full synthetic block for verify.py. Exclude it from timing."""
     def encode(message):
         text = f'<|im_start|>user\n{message}<|im_end|>\n<|im_start|>assistant\n'
         return tokenizer.encode(text, add_special_tokens=False).ids
 
     warmup = encode(QUESTIONS[0])
-    print(planes, 128, 1973, *([314] * (128 - len(warmup))), *warmup)
+    print(planes, budgets[0] if budgets else 128, 1973, *([314] * (128 - len(warmup))), *warmup)
+    if budgets:
+        for _ in range(3):
+            for budget in budgets:
+                for question in QUESTIONS[:3]:
+                    print(planes, budget, 1973, *encode(question))
+        return
     for question in QUESTIONS:
         print(planes, 128, 1973, *encode(question))
     for seed in SEEDS:
@@ -50,8 +56,12 @@ if __name__ == '__main__':
     source.add_argument('--tokenizer')
     source.add_argument('--repetitions', action='store_true')
     parser.add_argument('--planes', type=int, choices=[1, 2], default=1)
+    parser.add_argument('--short', type=int, nargs='+', metavar='BUDGET',
+                        help='Repeat the first three questions at each budget, three times')
     args = parser.parse_args()
+    if args.short and (args.repetitions or not all(1 <= n <= 128 for n in args.short)):
+        parser.error('Use --short with --tokenizer and budgets from 1 to 128')
     if args.repetitions:
         repetitions(sys.stdin)
     else:
-        requests(Tokenizer.from_file(args.tokenizer), args.planes)
+        requests(Tokenizer.from_file(args.tokenizer), args.planes, args.short)
