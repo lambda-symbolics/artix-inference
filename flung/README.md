@@ -111,6 +111,21 @@ All three requests took 64 denoising passes over two blocks. Throughput rose by 
 
 Set `FLUNG_PROFILE=1` to time the third step of full blocks near the start of the sequence. I left profiling off for the table.
 
+## Short blocks
+
+For group-4 blocks of up to 32 tokens, I used smaller wave tiles and split the two narrow projections eight ways. I padded the inputs to 32 rows in both implementations. The 128-row timings above predate this change.
+
+I repeated the synthetic projection benchmark at 32 rows. For each new tile and split count, I checked all 8,192 outputs at 128 inputs and 256 outputs per row against CPU dot products. I also checked 1,024 samples per model shape.
+
+| Projection | Shared 32×64 tile | Independent wave | Wave tile | Splits |
+|---|---:|---:|---:|---:|
+| QKV | 0.088 ms | 0.077 ms | 32×32 | 4 |
+| Attention output | 0.059 ms | 0.034 ms | 32×32 | 8 |
+| SwiGLU input | 0.138 ms | 0.124 ms | 32×16 | 1 |
+| SwiGLU output | 0.154 ms | 0.072 ms | 32×32 | 8 |
+
+The sum of the four medians fell from 0.439 to 0.307 ms. I did not measure complete replies with these short tiles. Splitting the sums changes the order of floating-point additions, so token IDs can differ.
+
 ## Reproduce the probes
 
 ```sh

@@ -74,7 +74,7 @@ template<int P, int T, int W, int Split = 0> void test(int n, int k, int m = 128
         if constexpr (Split < 0) {
             signed_sum<<<dim3(n/128, m/8), 128>>>(reinterpret_cast<H16 *>(input), w, output, n, k);
         } else if constexpr (Split > 0) {
-            project_tile<Split>(input, w, output, m, n, k, reinterpret_cast<H16 *>(scratch), parts);
+            project_tile<Split,T,W>(input, w, output, m, n, k, reinterpret_cast<H16 *>(scratch), parts);
         } else launch<P,T,W>(input, w, output, m, n, k);
     };
     op();
@@ -114,7 +114,7 @@ template<int P, int T, int W, int Split = 0> void test(int n, int k, int m = 128
     }
     std::sort(times.begin(), times.end());
     if (Split < 0) printf("signed sum ");
-    else if (Split > 0) printf("wave split=%d ", Split);
+    else if (Split > 0) printf("wave tile=%dx%d split=%d ", T*16, W*16, Split);
     else printf("shared tile=%dx%d ", T*16, W*16);
     printf("layout=%d M=%d N=%d K=%d %.3f ms %.2f dense TFLOP/s\n", P, m, n, k,
            times[3], 2.0*m*n*k / times[3] / 1e9);
@@ -154,12 +154,8 @@ int main() try {
     test<4,4,4>(19200, 3584);
     test<4,4,4>(10752, 3584);
     test<4,8,8>(10752, 3584);
-    test<4,2,4>(19200, 3584, 32);
     test<4,2,8>(19200, 3584, 32);
-    test<4,2,4>(3584, 9600, 32);
     test<4,2,2>(3584, 9600, 32);
-    test<4,2,4>(3584, 3584, 32);
-    test<4,2,4>(10752, 3584, 32);
     test<2,2,4>(3584, 9600, 32);
     test<1,2,4>(3584, 9600, 32);
     test<4,4,2,1>(256, 128);
@@ -171,6 +167,17 @@ int main() try {
     test<4,1,1,-1>(256, 128);
     test<4,1,1,-1>(3584, 3584);
     test<4,1,1,-1>(19200, 3584);
+    test<4,2,1,1>(256, 128, 32);
+    test<4,2,2,4>(256, 128, 32);
+    test<4,2,2,8>(256, 128, 32);
+    test<4,2,4>(10752, 3584, 32);
+    test<4,2,2,4>(10752, 3584, 32);
+    test<4,2,4>(3584, 3584, 32);
+    test<4,2,2,8>(3584, 3584, 32);
+    test<4,2,4>(19200, 3584, 32);
+    test<4,2,1,1>(19200, 3584, 32);
+    test<4,2,4>(3584, 9600, 32);
+    test<4,2,2,8>(3584, 9600, 32);
 } catch (const std::exception &e) {
     fprintf(stderr, "%s\n", e.what());
     return 1;
