@@ -63,7 +63,7 @@ I used the final 256 tokens of each of the first 80 eligible Dolly records. I fi
 
 After fitting, agreement was higher and KL was lower for both group sizes. Cross-entropy was worse in both cases. I used 16 iterations and damping 0.1 for group 16, and 24 iterations and damping 0.35 for group 4. I did not isolate the effect of group size.
 
-## Speed and quality on the RX 7800 XT
+## Baseline on the RX 7800 XT with shared tiles
 
 I used ROCm 10.2.0 and ran one request at a time. Both 32-step files were 6,220,394,768 bytes. For the other schedules I replaced only the time tables. I asked for a story about a lost dog three times per configuration. Each prompt had 25 tokens. I allowed two blocks of 128 tokens per reply. The seeds were 1973, 100 and 200, in that order.
 
@@ -80,6 +80,36 @@ I timed decoding after prefill. I counted each position once per block, even aft
 At 16 steps, parts of the stories degenerated into punctuation in both formats. At 32 steps the English was more readable, though details changed within a story. At 64 steps the ternary stories still had similar openings. I did not run these prompts on the original checkpoint, so I cannot attribute those failures to quantization alone.
 
 For short replies, decoding can finish early after four consecutive steps without a change in token IDs. At 32 steps the ternary answers included Paris, 42 and all ten even numbers. I got a full sentence instead of just the city. With two planes I got just the city. In that run I cut the reply budget from 128 to 32. The time to decode Paris fell from 345 to 170 ms and the time for 42 fell from 295 to 122 ms. The list of even numbers was cut short.
+
+## Signed sums and matrix instructions
+
+For a group of four weights, the dot product is `scale * (t0*x0 + t1*x1 + t2*x2 + t3*x3)`, where the trits are -1, 0 or 1. I tried adding or subtracting the inputs directly and multiplying once per group. There is no division in either dot product.
+
+I also tried two layouts for the RDNA 3 matrix instructions (WMMA). In both, I unpack the weights into FP16 registers and accumulate in FP32. In the first, several waves share an input tile. In the second, I arrange inputs in vectors of 16 by reduction index. Each wave computes 64 rows by 32 columns independently. For narrow outputs I split the dot products across waves and add the partial sums before rounding to FP16.
+
+I ran `check.hip` on synthetic group-4 weights and 128 input rows. The times are medians of seven batches of ten projections. They include input reordering and any reduction of partial sums. I compared the results with CPU dot products before timing.
+
+| Projection | Inputs | Outputs | Shared tile | Independent waves | Splits | Signed sums |
+|---|---:|---:|---:|---:|---:|---:|
+| QKV | 3,584 | 10,752 | 0.280 ms | 0.237 ms | 2 | |
+| Attention output | 3,584 | 3,584 | 0.104 ms | 0.090 ms | 4 | 0.903 ms |
+| SwiGLU input | 3,584 | 19,200 | 0.457 ms | 0.373 ms | 1 | 4.281 ms |
+| SwiGLU output | 9,600 | 3,584 | 0.269 ms | 0.224 ms | 4 | |
+
+The direct version took about 11.5 times as long as WMMA on the widest projection. This comparison covers one implementation of signed sums on this GPU. The savings in storage apply to all three versions.
+
+## Full runs at 32 steps
+
+I repeated the three story requests on the same group-4 file after the change to independent waves. I also used fixed-point sums for the top-p histogram and sorted the selected IDs by vocabulary index for the embedding expectation. Previously the order depended on the timing of atomic additions. The temperature was 0.3 and top-p was 0.9 in both runs.
+
+| Engine | Reply lengths | Reply tokens/s | Positions/s | Prefill, 1,058 tokens |
+|---|---|---|---|---:|
+| Shared tiles | 245, 250, 255 | 74.60, 76.30, 77.58 | 77.89 to 78.13 | 400.66 ms |
+| Independent waves | 251, 255, 255 | 86.09, 87.43, 87.24 | 87.58 to 87.81 | 359.64 ms |
+
+All three requests took 64 denoising passes over two blocks. Throughput rose by about 12% for the same number of positions. I repeated all three requests in the same process and got identical token IDs for each seed. The second story went off topic and became incoherent. The first-step check against PyTorch matched all 128 top predictions. Relative L2 error was 0.00392 for the logits and 0.0000181 for the embedding expectation.
+
+Set `FLUNG_PROFILE=1` to time the third step of full blocks near the start of the sequence. I left profiling off for the table.
 
 ## Reproduce the probes
 
