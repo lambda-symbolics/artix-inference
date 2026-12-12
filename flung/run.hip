@@ -150,18 +150,29 @@ __global__ void prepare(const H *qkv, H *query, H *key, H *value, const H *scale
     value[dst+1] = load(base+2*D+1);
 }
 
-// For at most two scores per thread, reuse both exponentials.
-__global__ void short_softmax(H *scores, int n) {
+// Keep up to four scores per thread in registers through both reductions.
+template<int Count> __global__ void short_softmax(H *scores, int n) {
     H *row = scores + blockIdx.x*n;
-    int i = threadIdx.x, j = i + Threads;
-    float a = i < n ? float(row[i]) : -INFINITY;
-    float b = j < n ? float(row[j]) : -INFINITY;
-    float mx = reduce<true>(fmaxf(a, b));
-    a = expf(a - mx);
-    b = expf(b - mx);
-    float inv = 1.f / reduce(a + b);
-    if (i < n) row[i] = H(a * inv);
-    if (j < n) row[j] = H(b * inv);
+    float a[Count], mx = -INFINITY;
+    #pragma unroll
+    for (int j = 0; j < Count; ++j) {
+        int i = threadIdx.x + j*Threads;
+        a[j] = i < n ? float(row[i]) : -INFINITY;
+        mx = fmaxf(mx, a[j]);
+    }
+    mx = reduce<true>(mx);
+    float sum = 0;
+    #pragma unroll
+    for (float &v : a) {
+        v = expf(v - mx);
+        sum += v;
+    }
+    float inv = 1.f / reduce(sum);
+    #pragma unroll
+    for (int j = 0; j < Count; ++j) {
+        int i = threadIdx.x + j*Threads;
+        if (i < n) row[i] = H(a[j] * inv);
+    }
 }
 
 __global__ void softmax(H *scores, int n) {
@@ -647,7 +658,8 @@ struct Engine {
         check(rocblas_gemm_strided_batched_ex(handle, trans, plain, n, m, 64, &inv,
             key, half, 64, stride, query.data, half, 64, m*64, &zero,
             s, half, n, m*n, s, half, n, m*n, Heads, fp32, rocblas_gemm_algo_standard, 0, 0));
-        if (n <= 2*Threads) short_softmax<<<Heads*m, Threads>>>(s, n);
+        if (n <= 2*Threads) short_softmax<2><<<Heads*m, Threads>>>(s, n);
+        else if (n <= 4*Threads) short_softmax<4><<<Heads*m, Threads>>>(s, n);
         else softmax<<<Heads*m, Threads>>>(s, n);
         check(rocblas_gemm_strided_batched_ex(handle, plain, plain, 64, m, n, &one,
             value, half, 64, stride, s, half, n, m*n, &zero, context.data, half, 64, m*64,
