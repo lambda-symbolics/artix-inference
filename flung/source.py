@@ -8,7 +8,7 @@ from pathlib import Path
 
 from tokenizers import Tokenizer
 
-from passages import Passages, excerpt
+from passages import FilePrompt, excerpt
 
 
 REVISION = '50ccedcbe941a8c5713a560c4e61248a527d4511'
@@ -95,10 +95,13 @@ def main():
     parser.add_argument('tokenizer')
     parser.add_argument('--repo', type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument('--mode', choices=('full', 'oracle', 'closed', 'snippet'), default='full')
+    parser.add_argument('--guide', action='store_true', help='Select a recall span by line search')
     parser.add_argument('--followup', action='store_true', help='Use the second set of questions')
     parser.add_argument('--score', action='store_true', help='Read one reply per line')
     parser.add_argument('--log', type=Path, help='Read recall offsets from decoder stderr')
     args = parser.parse_args()
+    if args.guide and args.mode != 'full':
+        parser.error('Use --guide with --mode full')
     tokenizer = Tokenizer.from_file(args.tokenizer)
 
     def encode(s):
@@ -107,14 +110,8 @@ def main():
     def decode(ids):
         return tokenizer.decode(ids, skip_special_tokens=False)
 
-    documents = list(checkout(args.repo))
-    text = ''.join(f'\n{excerpt(path, data)}' for path, data in documents)
-    if args.mode == 'snippet':
-        index = Passages(documents)
+    files = FilePrompt(checkout(args.repo), tokenizer)
     prefix = encode('<|im_start|>user\nAnswer with just the number.\n')
-    body = tokenizer.encode(text, add_special_tokens=False)
-    if decode(body.ids) != text:
-        raise ValueError('The tokenizer changed the text')
     questions = FOLLOWUP if args.followup else QUESTIONS
     starts = [None] * len(questions)
     if args.log:
@@ -125,22 +122,25 @@ def main():
         print('case tokens expected exact present evidence')
     replies = sys.stdin if args.score else [None] * len(questions)
     for (name, question, pattern), start, reply in zip(questions, starts, replies, strict=True):
-        fragment, answer = evidence(text, pattern)
+        if args.score or args.mode == 'oracle':
+            fragment, answer = evidence(files.text, pattern)
         suffix = encode(f'\n{question}<|im_end|>\n<|im_start|>assistant\n')
-        ids = body.ids
+        ids = files.ids
+        offset = files.offset(question, prefix, suffix) if args.guide else None
         if args.mode == 'oracle':
-            center = body.char_to_token(text.index(fragment) + len(fragment)//2)
+            center = files.body.char_to_token(files.text.index(fragment) + len(fragment)//2)
             ids = ids[center-64:center+64]
             if fragment not in decode(ids):
                 raise ValueError(f'Incomplete evidence for {name}')
         elif args.mode == 'closed':
             ids = []
         elif args.mode == 'snippet':
-            match = index.find(question)
+            match = files.index.find(question)
             ids = encode(excerpt(*match)) if match else []
         prompt = prefix + ids + suffix
         if not args.score:
-            print(1, 32, 1973, *prompt)
+            hint = [] if offset is None else [f'@{offset}']
+            print(1, 32, 1973, *hint, *prompt)
             continue
         result = decode(list(map(int, reply.split()))).strip().removesuffix('.')
         present = answer in re.findall(r'\d+(?:\.\d+)?', result)
@@ -148,7 +148,10 @@ def main():
         if args.mode == 'snippet':
             hit = int(fragment in decode(ids))
         if start is not None:
-            if start != -1 and not 0 <= start <= len(prompt)-896-128:
+            if offset is not None and start != offset:
+                raise ValueError(f'Unexpected recall span for {name}')
+            first = (len(prompt) - 1) % 128 + 1
+            if start != -1 and not first <= start <= len(prompt) - 896 - 128:
                 raise ValueError(f'Invalid offset for {name}')
             hit = int(start >= 0 and fragment in decode(prompt[start:start+128]))
         print(name, len(prompt), answer, int(result == answer), int(present), hit)
