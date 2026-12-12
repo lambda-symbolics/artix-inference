@@ -11,7 +11,7 @@ from tokenizers import Tokenizer
 COLORS = ('purple', 'orange', 'green', 'yellow', 'pink', 'blue')
 
 
-def observations(rng):
+def observations(rng, decoys):
     """Yield synthetic weather reports in the order of the observations."""
     places = ('pier', 'farm', 'mill', 'gate', 'cabin', 'lake', 'bridge', 'hill')
     weather = ('mist', 'light rain', 'snow', 'sunshine', 'strong winds', 'fog')
@@ -19,9 +19,13 @@ def observations(rng):
         place = rng.choice(places)
         state = rng.choice(weather)
         yield f'Day {day}: We saw {state} at the {place} at {rng.randrange(1, 13)} pm.\n'
+        if decoys and day % 17 == 0:
+            shade = rng.choice(('red', 'white', 'brown', 'black'))
+            yield f'The lantern in the {place} is {shade}.\n' if day % 2 else (
+                f'The flag in the tower is {shade}.\n')
 
 
-def cases(tokenizer, lengths, rotation):
+def cases(tokenizer, lengths, rotation, decoys):
     """Yield the length, position, color and token IDs for each request."""
     def encode(text):
         return tokenizer.encode(text, add_special_tokens=False).ids
@@ -31,7 +35,7 @@ def cases(tokenizer, lengths, rotation):
                       '<|im_end|>\n<|im_start|>assistant\n')
     reports = []
     breaks = [0]
-    for line in observations(random.Random(1973)):
+    for line in observations(random.Random(1973), decoys):
         reports.extend(encode(line))
         breaks.append(len(reports))
         if len(reports) >= max(lengths):
@@ -60,12 +64,13 @@ def main():
     parser.add_argument('tokenizer')
     parser.add_argument('length', nargs='+', type=int)
     parser.add_argument('--rotation', type=int, default=0)
+    parser.add_argument('--decoys', action='store_true', help='Add other lanterns and flags')
     parser.add_argument('--score', action='store_true', help='Read reply IDs from standard input')
     args = parser.parse_args()
     if min(args.length) < 64 or max(args.length) > 172016:
         parser.error('Use prompt lengths from 64 to 172016')
     tokenizer = Tokenizer.from_file(args.tokenizer)
-    requests = cases(tokenizer, args.length, args.rotation)
+    requests = cases(tokenizer, args.length, args.rotation, args.decoys)
     if not args.score:
         for _, _, _, ids in requests:
             print(1, 128, 1973, *ids)
