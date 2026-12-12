@@ -170,9 +170,13 @@ __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, in
         if (!t) { count[r] = 1; indices[r*V] = top; mass[r*V] = 1; }
         return;
     }
-    __shared__ float hist[256], need;
+    // Fixed point makes the histogram independent of the order of the adds.
+    // All V weights are at most one, so even a single bin fits in 62 bits.
+    using Mass = unsigned long long;
+    constexpr float unit = 0x1p44f;
+    __shared__ Mass hist[256], need;
     __shared__ int cut, used;
-    if (!t) { need = goal; cut = 0; used = 0; }
+    if (!t) { need = Mass(goal * unit); cut = 0; }
     __syncthreads();
     for (int shift = 8; shift >= 0; shift -= 8) {
         hist[t] = 0;
@@ -182,7 +186,7 @@ __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, in
             unsigned key = bits ^ ((bits & 32768) ? 65535 : 32768);
             if ((key >> (shift+8)) == (unsigned(cut) >> (shift+8))) {
                 float p = expf((float(x[i]) - mx) / .3f);
-                if (p > 0) atomicAdd(hist + ((key >> shift) & 255), p);
+                if (p >= 0.5f / unit) atomicAdd(hist + ((key >> shift) & 255), Mass(p*unit + .5f));
             }
         }
         __syncthreads();
@@ -194,28 +198,40 @@ __global__ void nucleus(const H *logits, int *ids, int *indices, float *mass, in
         __syncthreads();
     }
     // Break ties at the cutoff by ascending vocabulary index.
-    __shared__ int ties[Threads];
+    __shared__ int ties[Threads], offsets[Threads];
     int bits = cut ^ ((cut & 32768) ? 32768 : 65535);
     float threshold = __builtin_bit_cast(H, uint16_t(bits));
     float edge = expf((threshold - mx) / .3f);
-    int keep = max(1, int(ceilf(need / fmaxf(edge, 1e-30f))));
+    int keep = max(1, int(ceilf(float(need) / (unit * fmaxf(edge, 1e-30f)))));
     constexpr int stripe = (V + Threads - 1) / Threads;
     int start = t*stripe, end = min(start + stripe, V);
-    int equal = 0;
-    for (int i = start; i < end; ++i) equal += float(x[i]) == threshold;
+    int equal = 0, above = 0;
+    for (int i = start; i < end; ++i) {
+        equal += float(x[i]) == threshold;
+        above += float(x[i]) > threshold;
+    }
     ties[t] = equal;
+    offsets[t] = above;
     __syncthreads();
+    // Compact in vocabulary order for a reproducible embedding expectation.
     if (!t) {
-        int prefix = 0;
-        for (int i = 0; i < Threads; ++i) { int n = ties[i]; ties[i] = prefix; prefix += n; }
+        int prefix = 0, next = 0;
+        for (int i = 0; i < Threads; ++i) {
+            int n = ties[i], a = offsets[i];
+            ties[i] = prefix;
+            offsets[i] = next;
+            next += a + min(n, max(0, keep-prefix));
+            prefix += n;
+        }
+        used = next;
     }
     __syncthreads();
     sum = 0;
-    int rank = ties[t];
+    int rank = ties[t], next = r*V + offsets[t];
     for (int i = start; i < end; ++i) {
         float v = x[i];
         if (v > threshold || (v == threshold && rank++ < keep)) {
-            int j = r*V + atomicAdd(&used, 1);
+            int j = next++;
             indices[j] = i;
             float p = expf((v - mx) / .3f);
             sum += p;
