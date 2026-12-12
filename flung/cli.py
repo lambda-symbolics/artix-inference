@@ -1,10 +1,28 @@
-"""Encode a single user message or decode FLUNG replies, one per line."""
+"""Encode a user message with optional examples or decode FLUNG replies."""
 
 import argparse
 import sys
 from pathlib import Path
 
 from tokenizers import Tokenizer
+
+
+def conversation(examples, message):
+    """Format example turns and the final request without an empty thinking block."""
+    turns = []
+    for question, answer in examples:
+        turns.append(f'<|im_start|>user\n{question}<|im_end|>\n')
+        turns.append(f'<|im_start|>assistant\n{answer}<|im_end|>\n')
+    turns.append(f'<|im_start|>user\n{message}<|im_end|>\n<|im_start|>assistant\n')
+    return ''.join(turns)
+
+
+def read_example(path):
+    """Read one plain text turn from a file."""
+    text = path.read_text(encoding='utf-8').strip()
+    if not text or '<|im_start|>' in text or '<|im_end|>' in text:
+        raise ValueError(f'Expected a nonempty message without chat markers in {path}')
+    return text
 
 
 def main():
@@ -14,6 +32,8 @@ def main():
     parser.add_argument('--planes', type=int, choices=[1, 2], default=1)
     parser.add_argument('--budget', type=int, default=128)
     parser.add_argument('--seed', type=int, default=1973)
+    parser.add_argument('--example', nargs=2, type=Path, action='append', default=[],
+                        metavar=('QUESTION', 'ANSWER'), help='Prepend a pair of example files')
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--decode', action='store_true')
     mode.add_argument('--block', type=int, choices=[32, 64],
@@ -21,14 +41,14 @@ def main():
     mode.add_argument('--guide', nargs='+', type=Path, metavar='FILE',
                       help='Include all files and use line search for recall')
     args = parser.parse_args()
+    if args.example and (args.guide or args.decode):
+        parser.error('Use --example without --guide or --decode')
     tokenizer = Tokenizer.from_file(args.tokenizer)
     if args.decode:
         for line in sys.stdin:
             print(tokenizer.decode(list(map(int, line.split())), skip_special_tokens=False))
         return
     message = args.message if args.message is not None else sys.stdin.read()
-    prefix = '<|im_start|>user\n'
-    suffix = '<|im_end|>\n<|im_start|>assistant\n'
 
     def encode(text):
         return tokenizer.encode(text, add_special_tokens=False).ids
@@ -37,6 +57,8 @@ def main():
     limit = 16384
     if args.guide:
         from passages import FilePrompt
+        prefix = '<|im_start|>user\n'
+        suffix = '<|im_end|>\n<|im_start|>assistant\n'
 
         documents = ((path, path.read_text(encoding='utf-8')) for path in args.guide)
         try:
@@ -48,7 +70,11 @@ def main():
         prompt = before + files.ids + after
         limit = 176128
     else:
-        prompt = encode(prefix + message + suffix)
+        try:
+            examples = [(read_example(q), read_example(a)) for q, a in args.example]
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
+        prompt = encode(conversation(examples, message))
     if not 1 <= args.budget <= limit - len(prompt) or not 0 <= args.seed < 2**32:
         parser.error(f'Use at most {limit} tokens for the prompt and reply, and an unsigned 32-bit seed')
     field = []

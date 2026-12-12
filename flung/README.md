@@ -46,6 +46,8 @@ python cli.py "$data/tokenizer.json" 'What is 17 + 25?' > "$data/requests"
 
 For each line, supply the plane count, reply budget, unsigned 32-bit seed and prompt IDs, separated by spaces. The default limit for prompt plus reply is 16,384 tokens. Use `--planes 2` in the tokenizer only for a two-plane file. Set `--budget 32` for very short answers. This changes the block length and can change the answer. Send multiple lines in one invocation to amortize the model load. Read reply IDs from stdout and timings from stderr.
 
+Use `--example question.txt answer.txt` to include an earlier exchange before your message. Put the user request in the first file and the assistant reply in the second. Use plain UTF-8 text without chat markers. Repeat `--example` for more exchanges. Count the examples towards the 16,384 tokens. Omit `--example` if you use `--guide` or `--decode`.
+
 For dense attention, try `--block 64` or `--block 32` to generate shorter blocks without cutting the reply budget. For example, with `--budget 256 --block 64` you can generate up to four blocks. Each new block has access to the completed ones. I use 128 tokens per block for the prompt and, by default, for the reply. In a request file, put `:64` or `:32` between the seed and the first prompt ID.
 
 With `FLUNG_CONTEXT=ring,q8,recall`, you can put a token offset between the seed and the first prompt ID. For example, use `@4096` to save the keys and values for prompt tokens 4,096 through 4,223. Count from zero. The 128 tokens must fit after the first block and before the last 896 tokens. For a prompt of length `n`, the first block has `1 + (n - 1) % 128` tokens. Omit the offset for automatic recall.
