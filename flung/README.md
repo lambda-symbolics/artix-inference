@@ -355,3 +355,58 @@ I repeated the comparison at 172,016 tokens for rotation 0. I checked that the t
 | `recall,rebase` | 2/2 | 2/2 | 53.279 s | 0.294 s |
 
 At this length I retrieved both passages under `recall` alone and got both answers wrong. I needed the position change as well to get both colors right. I tested one pair of questions at this length. Both questions used the same words as the facts in the log.
+
+## Questions about source files and measurements
+
+I asked for seven C++ constants and five numbers from the reports in this repository. I used 14 files at `50ccedc`. The questions about code included the file name. The questions about measurements did not.
+
+I got 5 of 12 answers right after a full prefill with `recall`. I inspected the 128 tokens saved for each question. In all seven misses I found the right file name. The span ended before the number in every case. Four spans contained the whole reference fragment. A fifth ended at `batch_size = 512` just before the semicolon. I got the right number in all five cases.
+
+I tried a different search before prefill. If the question included a file name, I searched that file. Otherwise I searched all the files. I gave more weight to words that occurred on fewer lines. I kept underscores in identifiers. I excluded common question words after I saw three matches for `what` in `error.what()`. I sent the file name and the highest scoring line to FLUNG instead of all 14 files.
+
+| Input | Prompt tokens | Exact | Number present | Mean prefill | Mean decode |
+|---|---:|---:|---:|---:|---:|
+| Question alone | 25 to 29 | 0/12 | 0/12 | 13 ms | 289 ms |
+| All files without `recall` | 32,791 to 32,795 | 0/12 | 0/12 | 10,036 ms | 169 ms |
+| All files with `recall` | 32,791 to 32,795 | 5/12 | 5/12 | 10,011 ms | 286 ms |
+| 128 tokens around the known answer | 153 to 157 | 10/12 | 11/12 | 46 ms | 115 ms |
+| One line from the search | 42 to 164 | 12/12 | 12/12 | 29 ms | 96 ms |
+
+I used seed 1973 and a budget of 32 tokens for each reply. I measured one request per question after a warmup. The times exclude file access, the Python search and tokenization. I used the same prompt IDs for both runs over all the files.
+
+I counted an answer as exact if it contained just the number after I stripped whitespace and a final period. With 128 tokens around the known answer, I got the right number plus a unit in one case. In the other miss I got an integer instead of the full decimal.
+
+### Twelve more questions
+
+I kept the same files and search rules. I asked about 12 other numbers. With one line per question I got 11 exact answers. The miss was a question about the percentage reduction in merge time. I retrieved the paragraph about how I split the ordered merge. The measurement of 61.6% was in a different paragraph.
+
+Without the files I got none right. With 128 tokens around the known answer I got all 12 numbers right. In one reply I also got a percent sign. I tested single facts at one seed. I did not test questions that require combining information from several files.
+
+### Try the search
+
+From `flung/`, prepare a message from local files and inspect the line before you encode it:
+
+```sh
+python passages.py 'In pool-topk-route.cpp, what is repeats?' ../bench/*.cpp > "$data/message"
+cat "$data/message"
+python cli.py "$data/tokenizer.json" --budget 32 < "$data/message" > "$data/request"
+```
+
+### Repeat the comparison
+
+Use a Git checkout that includes `50ccedc`. Run these commands from `flung/`:
+
+```sh
+probe() { python source.py "$data/tokenizer.json" "$@"; }
+run_probe() {
+    probe "$@" > "$data/questions" || return 1
+    FLUNG_CONTEXT=ring,ntk4,q8,recall,rebase "$data/flung" "$data/fine.bin" "$data/questions" \
+        > "$data/replies" 2> "$data/timings"
+}
+run_probe --mode full && probe --mode full --score --log "$data/timings" < "$data/replies"
+for mode in closed oracle snippet; do
+    run_probe --mode "$mode" && probe --mode "$mode" --score < "$data/replies"
+done
+```
+
+For the full prompt without retrieval, omit `recall` from `FLUNG_CONTEXT`. For the second set of questions, add `--followup` to both calls in the loop. Use `closed` for the question alone and `oracle` for the passage around the known answer. Use `snippet` for the line search. In `snippet` and in `full` with `--log`, a 1 in the `evidence` column means that the entire reference fragment was in the retrieved text.
