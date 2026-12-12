@@ -149,7 +149,8 @@ def convert(args, model, output):
     torch.backends.cuda.matmul.allow_tf32 = True
     start = time.monotonic()
     steps = args.steps
-    output.write(struct.pack('<8sII', b'FLUNG01\0', steps, args.planes))
+    magic = b'FLUNG04\0' if args.group == 4 else b'FLUNG01\0'
+    output.write(struct.pack('<8sII', magic, steps, args.planes))
     cond = condition(get, steps)
     ids = examples(args.root, args.samples + args.test)
     x, index = inputs(get, ids, steps)
@@ -166,7 +167,8 @@ def convert(args, model, output):
         def project(j, activation):
             weight = get(prefix + NAMES[j] + '.weight')
             teacher = F.linear(activation, weight)
-            w, data, naive = quantize(weight, activation[:args.samples], args.iterations, args.damping)
+            w, data, naive = quantize(weight, activation[:args.samples], args.iterations,
+                                      args.damping, group=args.group)
             variants = [naive, w]
             if args.planes == 2:
                 correction, extra, _ = quantize(weight.float() - w.float(), activation[:args.samples],
@@ -202,8 +204,11 @@ def main():
     p.add_argument('--damping', type=float, default=.1)
     p.add_argument('--steps', type=int, choices=[16, 32, 64], default=32)
     p.add_argument('--planes', type=int, choices=[1, 2], default=1)
+    p.add_argument('--group', type=int, choices=[4, 16], default=16)
     p.add_argument('--seed', type=int, default=1973)
     args = p.parse_args()
+    if args.group == 4 and args.planes != 1:
+        p.error('Group size four requires one plane')
     if min(args.samples, args.test) < 1 or args.iterations < 0 or args.damping <= 0:
         p.error('Invalid fit settings')
     path = args.root / 'model.safetensors'

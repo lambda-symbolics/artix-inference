@@ -37,7 +37,7 @@ def refine(w, q, scale, h, iterations):
     def dot(u, v):
         return (u * v).sum(1, keepdim=True)
 
-    inv = (q.square() * h.diagonal().reshape(1, -1, GROUP)).sum(-1, keepdim=True)
+    inv = (q.square() * h.diagonal().reshape(1, -1, q.size(-1))).sum(-1, keepdim=True)
     inv = inv.clamp_min(1e-8).reciprocal()
     r = apply_h(w - q * scale)
     p = r * inv
@@ -56,13 +56,14 @@ def refine(w, q, scale, h, iterations):
 
 def pack(q, scale):
     """Return K-major words and half scales. Bits i and i+16 start adjacent trits."""
-    q = (q.int() + 1).view(*q.shape[:-1], 8, 2)
+    q = (q.int() + 1).reshape(len(q), -1, 8, 2)
     shift = 2 * torch.arange(8, device=q.device)[:, None] + torch.tensor([0, 16], device=q.device)
     words = (q << shift).sum((-1, -2), dtype=torch.int32)
-    return words.T.contiguous(), scale.squeeze(-1).half().T.contiguous()
+    scales = scale.reshape(len(q), q.size(1), -1).transpose(0, 1)
+    return words.T.contiguous(), scales.half().contiguous()
 
 
-def quantize(weight, x, iterations=12, damping=0.1, planes=1):
+def quantize(weight, x, iterations=12, damping=0.1, planes=1, group=GROUP):
     """Return a reconstructed matrix, the packed planes and the initial ternary fit."""
     h = gram(x, damping) if iterations else None
     restored = torch.zeros_like(weight, dtype=torch.float16)
@@ -72,7 +73,7 @@ def quantize(weight, x, iterations=12, damping=0.1, planes=1):
         codes, scales = [], []
         for start in range(0, len(weight), 1024):
             rows = slice(start, start + 1024)
-            w = (weight[rows].float() - restored[rows].float()).reshape(-1, weight.shape[1] // GROUP, GROUP)
+            w = (weight[rows].float() - restored[rows].float()).reshape(-1, weight.shape[1] // group, group)
             q, scale = closest(w)
             if not plane:
                 initial[rows] = (q * scale).flatten(1)
@@ -96,15 +97,15 @@ def check():
     torch.testing.assert_close((w - q * s).square().sum(1), w.square().sum(1) - gain.max(1).values)
     w = torch.randn(192, 256)
     x = torch.randn(1200, 17) @ torch.randn(17, 256)
-    for planes in (1, 2):
-        out, data, naive = quantize(w, x, planes=planes)
+    for planes, group in [(1, 16), (2, 16), (1, 4)]:
+        out, data, naive = quantize(w, x, planes=planes, group=group)
         assert (x @ (out - w).T).norm() < (x @ (naive - w).T).norm()
         restored = torch.zeros_like(out)
         for word, scale in zip(data[::2], data[1::2]):
             values = [((word.T >> (i // 2 * 2 + i % 2 * 16)) & 3) - 1 for i in range(GROUP)]
             trits = torch.stack(values, -1)
             assert trits.abs().max() == 1
-            restored += (trits * scale.T.unsqueeze(-1)).flatten(1)
+            restored += (trits.view(len(w), -1, group) * scale.transpose(0, 1).reshape(len(w), -1, 1)).flatten(1)
         assert torch.equal(out, restored)
     print('Exhaustive fit, calibration and packed round trip passed.')
 

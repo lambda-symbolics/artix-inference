@@ -20,15 +20,16 @@ template<class T> T *copy(const std::vector<T> &host) {
 
 template<int P, int T, int W> void test(int n, int k) {
     const int m = 128;
+    constexpr int planes = P == 4 ? 1 : P, scales = P == 4 ? 4 : 1;
     std::mt19937 rng(173);
     std::vector<H> x(m*k), y(m*n);
     std::vector<uint32_t> code[2];
     std::vector<H> scale[2];
     Matrix w = {};
     for (auto &v : x) v = (int(rng() % 9) - 4) * .125f;
-    for (int p = 0; p < P; ++p) {
+    for (int p = 0; p < planes; ++p) {
         code[p].resize(n*k/16);
-        scale[p].resize(n*k/16);
+        scale[p].resize(n*k/16*scales);
         for (auto &v : code[p])
             for (int j = 0; j < 16; ++j) v |= (rng() % 3) << (2*j);
         for (auto &v : scale[p]) v = (int(rng() % 7) - 3) * .015625f;
@@ -45,9 +46,10 @@ template<int P, int T, int W> void test(int n, int k) {
         for (int j = 0; j < k; ++j) {
             int g = j / 16 * n + idx % n;
             int shift = j % 16 / 2 * 2 + j % 2 * 16;
-            for (int p = 0; p < P; ++p) {
+            for (int p = 0; p < planes; ++p) {
                 int trit = int((code[p][g] >> shift) & 3) - 1;
-                dot += float(x[idx/n*k + j]) * trit * float(scale[p][g]);
+                int s = g*scales + (j%16)*scales/16;
+                dot += float(x[idx/n*k + j]) * trit * float(scale[p][s]);
             }
         }
         if (H(dot) != y[idx]) throw std::runtime_error("WMMA mismatch at " + std::to_string(idx));
@@ -66,11 +68,11 @@ template<int P, int T, int W> void test(int n, int k) {
         times.push_back(ms / 10);
     }
     std::sort(times.begin(), times.end());
-    printf("planes=%d tile=%dx%d M=%d N=%d K=%d %.3f ms %.2f TFLOP/s\n", P,T*16,W*16,m,n,k,
+    printf("layout=%d tile=%dx%d M=%d N=%d K=%d %.3f ms %.2f TFLOP/s\n", P,T*16,W*16,m,n,k,
            times[3], 2.0*m*n*k / times[3] / 1e9);
     check(hipEventDestroy(a));
     check(hipEventDestroy(b));
-    for (int p = 0; p < P; ++p) {
+    for (int p = 0; p < planes; ++p) {
         check(hipFree(const_cast<uint32_t *>(w.word[p])));
         check(hipFree(const_cast<H *>(w.scale[p])));
     }
@@ -91,4 +93,11 @@ int main() {
     test<1,4,4>(19200, 3584);
     test<1,8,8>(3584, 9600);
     test<2,8,8>(19200, 3584);
+    test<4,8,8>(256, 128);
+    test<4,8,8>(19200, 3584);
+    test<4,8,8>(3584, 9600);
+    test<4,8,4>(3584, 9600);
+    test<4,4,4>(3584, 9600);
+    test<4,8,4>(3584, 3584);
+    test<4,8,8>(3584, 3584);
 }

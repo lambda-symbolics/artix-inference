@@ -16,21 +16,30 @@ struct Matrix {
     const H *scale[2];
 };
 
-__device__ inline H16 expand(uint32_t bits, H scale) {
+using H4 = H __attribute__((ext_vector_type(4)));
+
+template<class Scale>
+__device__ inline H16 expand(uint32_t bits, Scale scales) {
     H16 v;
     #pragma unroll
     for (int i = 0; i < 8; ++i) {
         // Insert both two-bit codes into the significands of 1024.0h.
         uint32_t pair = ((bits >> (2*i)) & 0x00030003u) | 0x64006400u;
         H2 trits = __builtin_bit_cast(H2, pair) - H2{1025, 1025};
+        H scale;
+        if constexpr (sizeof(Scale) == sizeof(H)) scale = scales;
+        else scale = scales[i/2];
         v[2*i] = trits[0] * scale;
         v[2*i+1] = trits[1] * scale;
     }
     return v;
 }
 
+// Layout 4 has four scales per word in a single plane.
 template<int Planes>
 __device__ inline H16 unpack(Matrix w, int index) {
+    if constexpr (Planes == 4)
+        return expand(w.word[0][index], reinterpret_cast<const H4 *>(w.scale[0])[index]);
     H16 v = expand(w.word[0][index], w.scale[0][index]);
     if constexpr (Planes == 2)
         v += expand(w.word[1][index], w.scale[1][index]);

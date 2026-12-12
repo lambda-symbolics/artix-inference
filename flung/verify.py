@@ -31,7 +31,8 @@ def verify(args):
         raise ValueError('Use 128 prompt tokens and a budget of 128')
     src = open(args.model, 'rb')
     magic, steps, stored = struct.unpack('<8sII', src.read(16))
-    if magic != b'FLUNG01\0' or not 1 <= planes <= stored:
+    scales = 4 if magic == b'FLUNG04\0' else 1
+    if magic not in (b'FLUNG01\0', b'FLUNG04\0') or not 1 <= planes <= stored:
         raise ValueError('Wrong model header or plane count')
 
     def read(*shape, dtype=np.float16):
@@ -43,17 +44,18 @@ def verify(args):
         shifts = torch.arange(8, device='cuda')[:, None]*2 + torch.tensor([0, 16], device='cuda')
         for i in range(stored):
             bits = read(k//16, n, dtype=np.int32).T
-            scale = read(k//16, n).T
+            scale = read(k//16, n, scales).transpose(0, 1)
             if i < planes:
                 trit = ((bits[:, :, None].long() >> shifts.flatten()) & 3).half() - 1
-                w += (trit * scale.unsqueeze(-1)).flatten(1)
+                w += (trit * scale.repeat_interleave(16 // scales, dim=2)).flatten(1)
         return w
 
     src.seek(-(2*D*D + D + 2*V*D + V)*2, 2)
     input_w, input_b = read(D, 2*D), read(D)
     output = src.tell()
     src.seek(-V*D*2, 2)
-    clean = read(V, D)[ids]
+    table = read(V, D)
+    clean = table[ids]
     h = torch.cat([clean, torch.zeros_like(clean)])
     state = torch.cat([clean, noise(seed).half()])
     x = F.linear(torch.cat([state, h], 1), input_w, input_b)[None]
@@ -81,10 +83,22 @@ def verify(args):
     logits = F.linear(x.half(), read(V, D)) + read(V)
     src.close()
     if args.trace:
-        other = torch.from_numpy(np.fromfile(args.trace, dtype=np.float16)).cuda().view_as(logits)
+        trace = torch.from_numpy(np.fromfile(args.trace, dtype=np.float16)).cuda()
+        other = trace[:128*V].view_as(logits)
         ref = logits.float()
         print('relative error', ((other - ref).norm()/ref.norm()).item(),
               'agreement', (other.argmax(1) == ref.argmax(1)).float().mean().item())
+        assert (other - ref).norm() < .01 * ref.norm()
+        if trace.numel() > 128*V:
+            # Include the first token that takes cumulative probability to 90%.
+            prob = (other.float() / .3).softmax(-1)
+            p, ids = prob.sort(descending=True, stable=True)
+            p = torch.where(p.cumsum(1) - p < .9, p, 0.)
+            prob.scatter_(1, ids, p / p.sum(1, keepdim=True))
+            hint = prob @ table.float()
+            actual = trace[128*V:].view_as(hint).float()
+            print('sampler relative error', ((actual - hint).norm()/hint.norm()).item())
+            torch.testing.assert_close(actual, hint, rtol=.002, atol=.0001)
 
 
 if __name__ == '__main__':

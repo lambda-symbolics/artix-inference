@@ -254,6 +254,7 @@ template<class A> struct Buffer {
 struct Reader {
     std::ifstream file;
     int steps, planes;
+    bool small_groups;
     size_t bytes, cursor = 0;
     char *base = nullptr;
 
@@ -266,9 +267,12 @@ struct Reader {
         file.read(magic, 8);
         file.read(reinterpret_cast<char *>(&steps), 4);
         file.read(reinterpret_cast<char *>(&planes), 4);
-        if (std::memcmp(magic, "FLUNG01", 8) || (steps != 16 && steps != 32 && steps != 64)
+        small_groups = !std::memcmp(magic, "FLUNG04", 8);
+        if ((small_groups ? planes != 1 : std::memcmp(magic, "FLUNG01", 8) != 0)
+            || (steps != 16 && steps != 32 && steps != 64)
             || (planes != 1 && planes != 2)) throw std::runtime_error("Invalid model header");
-        size_t layer = (6ul * D * (steps+1) + 128) * 2 + (4ul*D + 3ul*M)*D/16*6*planes;
+        size_t group_bytes = small_groups ? 12 : 6*planes;
+        size_t layer = (6ul * D * (steps+1) + 128) * 2 + (4ul*D + 3ul*M)*D/16*group_bytes;
         bytes = L*layer + (2ul*D*D + D + 2ul*V*D + V)*2;
         if (size_t(length) != bytes + 16) throw std::runtime_error("Incorrect model size");
     }
@@ -291,7 +295,7 @@ struct Reader {
         Matrix w{};
         for (int i = 0; i < planes; ++i) {
             w.word[i] = take<uint32_t>(n*k/16);
-            w.scale[i] = take(n*k/16);
+            w.scale[i] = take(n*k/(small_groups ? 4 : 16));
         }
         return w;
     }
@@ -314,6 +318,7 @@ struct Engine {
     Layer layers[L];
     const H *input, *in_bias, *output, *out_bias, *embed;
     int steps, planes;
+    bool small_groups;
     rocblas_handle handle;
     Buffer<float> x{T*D};
     Buffer<H> y{T*D}, branch{T*D}, wide{T*2*M}, inner{T*M};
@@ -323,6 +328,7 @@ struct Engine {
     Buffer<float> mass{T*V};
 
     explicit Engine(Reader &r) : weights(r.bytes), steps(r.steps), planes(r.planes) {
+        small_groups = r.small_groups;
         r.upload(weights);
         for (Layer &l : layers) {
             l.attn = r.take((steps+1)*3*D);
@@ -386,27 +392,29 @@ struct Engine {
                                       start, start+cache.pad, cache.capacity, m);
             if (!step && i == L-1) return;
             attend(cache, key, value, m, start+m);
-            launch<P>(y, l.proj, branch, m, D, D);
+            launch<P,4,4>(y, l.proj, branch, m, D, D);
             norm<<<m, Threads>>>(x.data, y.data, branch.data, a+2*D, b);
             launch<P>(y, l.up, wide, m, 2*M, D);
             swiglu<<<m*M/128, 128>>>(wide.data, inner.data);
-            launch<P>(inner, l.down, branch, m, D, M);
+            launch<P,4,4>(inner, l.down, branch, m, D, M);
             gate = b+2*D;
         }
         norm<<<m, Threads>>>(x.data, y.data, branch.data, gate, nullptr);
         norm<<<m, Threads>>>(x.data, branch.data, y.data, nullptr, nullptr);
         dense(m, V, D, branch, output, out_bias, logits);
+        nucleus<<<m, Threads>>>(logits.data, ids.data, indices.data, mass.data, counts.data);
+        expectation<<<m*D/Threads, Threads>>>(embed, hint.data, indices.data, mass.data, counts.data);
         if (trace) {
             std::vector<H> host(m*V);
             check(hipMemcpy(host.data(), logits, m*V*sizeof(H), hipMemcpyDeviceToHost));
             std::ofstream file(trace, std::ios::binary);
             file.exceptions(std::ios::failbit | std::ios::badbit);
             file.write(reinterpret_cast<const char *>(host.data()), m*V*sizeof(H));
+            check(hipMemcpy(host.data(), hint, m*D*sizeof(H), hipMemcpyDeviceToHost));
+            file.write(reinterpret_cast<const char *>(host.data()), m*D*sizeof(H));
             file.close();
             trace = nullptr;
         }
-        nucleus<<<m, Threads>>>(logits.data, ids.data, indices.data, mass.data, counts.data);
-        expectation<<<m*D/Threads, Threads>>>(embed, hint.data, indices.data, mass.data, counts.data);
     }
 
     using Clock = std::chrono::steady_clock;
@@ -455,7 +463,7 @@ struct Engine {
         auto done = sync();
         double pre = std::chrono::duration<double>(ready-begin).count();
         double gen = std::chrono::duration<double>(done-ready).count();
-        std::fprintf(stderr, "planes=%d prompt=%d prefill_ms=%.2f prompt/s=%.2f calls=%d "
+        std::fprintf(stderr, "layout=%d prompt=%d prefill_ms=%.2f prompt/s=%.2f calls=%d "
                      "decode_ms=%.2f positions=%d positions/s=%.2f reply=%zu reply/s=%.2f\n",
                      P, length, pre*1000, length/pre, calls, gen*1000, evaluated, evaluated/gen,
                      reply.size(), reply.size()/gen);
@@ -476,7 +484,8 @@ struct Engine {
             prompt.push_back(token);
         }
         if (prompt.empty()) throw std::runtime_error("Empty prompt");
-        if (p == 1) generate<1>(prompt, budget, seed);
+        if (small_groups) generate<4>(prompt, budget, seed);
+        else if (p == 1) generate<1>(prompt, budget, seed);
         else generate<2>(prompt, budget, seed);
     }
 };
